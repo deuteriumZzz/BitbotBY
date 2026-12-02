@@ -58,14 +58,7 @@ services:
     environment:
       HEAVY_JOB_NICE: "10"
       HEAVY_JOB_THREADS: ${TRAINER_THREADS:-2}
-    command: >-
-      python -m bitbot.ml.train_sac_v2
-      --csv ${TRAIN_CSV:-data/ohlcv.csv}
-      --symbol ${TRAIN_SYMBOL:-BTC/USDT}
-      --timeframe ${TRAIN_TIMEFRAME:-15m}
-      --timesteps ${TRAIN_TIMESTEPS:-100000}
-      --folds ${TRAIN_FOLDS:-4}
-      --out models/sac_v2.zip
+    command: python -m bitbot.ml.train_sac
     volumes:
       - ${BITBOT_DATA:-./data}:/app/data
       - ${BITBOT_MODELS:-./models}:/app/models
@@ -86,6 +79,8 @@ services:
       BITBOT_LOCAL_LOGIN_TOKEN: ${BITBOT_LOCAL_LOGIN_TOKEN:-}
     volumes:
       - ${BITBOT_DATA:-./data}:/app/data
+      # Только чтение: приложение показывает, обучена ли модель.
+      - ${BITBOT_MODELS:-./models}:/app/models:ro
     depends_on:
       redis:
         condition: service_healthy

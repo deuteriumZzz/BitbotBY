@@ -23,19 +23,6 @@ ENTRYPOINTS = BACKEND / "bitbot" / "config" / "entrypoints.py"
 
 REPORTS = {"alpha": "ALPHA_REPORT", "divergence": "LIVE_DIVERGENCE", "ai": "AI_ISOLATION"}
 
-# Дообучение walk-forward (окна 4 месяца, шаг 1 месяц) — как было в `make retrain`.
-_RETRAIN = """
-import asyncio, os
-from bitbot.market.data_loader import DataLoader
-from bitbot.ml.train_sac import train_walk_forward
-async def run():
-    loader = DataLoader()
-    await loader.initialize(os.getenv('BYBIT_API_KEY', ''), os.getenv('BYBIT_API_SECRET', ''))
-    df = await loader.load_ohlcv(os.getenv('TRADING_SYMBOL', 'BTC/USDT'), '15m', limit=17280)
-    train_walk_forward(df)
-asyncio.run(run())
-"""
-
 
 def python() -> str:
     venv = ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
@@ -124,11 +111,9 @@ def job(argv: List[str]) -> int:
     if what == "train":
         if "long" in f:
             env["TOTAL_TIMESTEPS"] = "1000000"
-        return _module("TRAIN_SAC_V2" if "v2" in f else "TRAIN_SAC", env)
+        return _module("TRAIN_SAC", env)
     if what == "tune":
         return _module("TUNE_SAC", env)
-    if what == "retrain":
-        return _run([python(), "-c", _RETRAIN], env)
     if what == "backtest":
         for k, var in (("symbol", "BT_SYMBOL"), ("months", "BT_MONTHS"), ("timeframe", "BT_TIMEFRAME")):
             if k in f:
@@ -137,7 +122,7 @@ def job(argv: List[str]) -> int:
     if what == "report" and len(argv) > 2 and argv[2] in REPORTS:
         return _module(REPORTS[argv[2]], env)
     print(
-        "./bitbot job train [--long] [--v2] [--docker] [--profile=altcoin] | tune [--profile=…] | retrain\n"
+        "./bitbot job train [--long] [--docker] [--profile=altcoin] | tune [--profile=…]\n"
         "             backtest [--symbol=ETH/USDT] [--months=6] [--timeframe=15m]\n"
         "             report alpha|divergence|ai"
     )

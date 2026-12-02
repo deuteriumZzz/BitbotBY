@@ -10,14 +10,14 @@
 | Категория | Ключевые переменные |
 |---|---|
 | Биржа | `BYBIT_API_KEY/SECRET`, `MARKET_TYPE`, `BYBIT_TESTNET` |
-| AI | `AI_PROVIDER`, `<PROVIDER>_API_KEY`, `AI_DAILY_BUDGET`, `AI_MAX_SYMBOLS` |
+| AI | `AI_PROVIDER`, `<PROVIDER>_API_KEY`, `AI_DAILY_BUDGET`, `AI_MAX_SYMBOLS`, `AI_ORCHESTRATOR` |
 | Режим | `MODE` (`local`/`ai`/`dqn`/`hybrid`), `PAPER_TRADING`, `AUTO_EXECUTE` |
 | Профиль | `MARKET_PROFILE` (`bluechip`/`altcoin`/`meme`) |
 | Позиции | `MAX_POSITIONS` (1–20), `RISK_PER_TRADE`, `LEVERAGE`, `LEVERAGE_MODE` |
 | Риск | `DAILY_LOSS_LIMIT`, `DRAWDOWN_HALT_HOURS`, `MAX_CORRELATION`, `MAX_SPREAD_PCT` |
 | Telegram | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_CONFIRM_TIMEOUT` |
 | Инфра | `REDIS_HOST/PASSWORD` |
-| Новые источники решения | `AI_RAG_CONTEXT`, `FORECASTER`, `FUNDING_IN_PNL`, `SAC_V2_ENABLED` — **выключены по умолчанию**; `AI_SANITIZE_PROMPT`, `WS_SHADOW_ENABLED`, `AI_STRICT_VALIDATION` и `DATA_QUALITY_GATE` следуют `PAPER_TRADING` (в paper включены, явная переменная окружения главнее). Состояние флагов бот каждый цикл публикует в `bot:ops_status` (карточка «Защита и наблюдение» на странице риска), при старте пишет `run_config` в журнал, см. раздел «Новые источники решения и эксплуатация» |
+| Новые источники решения | `AI_RAG_CONTEXT`, `FORECASTER` — **выключены по умолчанию**; `FUNDING_IN_PNL`, `AI_SANITIZE_PROMPT`, `WS_SHADOW_ENABLED`, `AI_STRICT_VALIDATION` и `DATA_QUALITY_GATE` следуют `PAPER_TRADING` (в paper включены, явная переменная окружения главнее). Состояние флагов бот каждый цикл публикует в `bot:ops_status` (карточка «Защита и наблюдение» в «Настройках»; восемь функций из `flags.SWITCHES` включаются и выключаются там на ходу, бот сверяется каждые 2 секунды), при старте пишет `run_config` в журнал, см. раздел «Новые источники решения и эксплуатация» |
 | Эксплуатация | `RISK_GATE_SHADOW`, `DB_BACKUP_*`, `WS_SHADOW_*`, `EVENT_STREAM_ENABLED`, `HEAVY_JOB_*`, `BOT_CPUS`, `BOT_MEM_LIMIT`, `TRAINER_*` |
 
 Большинство параметров (режим, стратегии, риск-профиль, часы торговли, число позиций) меняются
@@ -110,7 +110,7 @@ TRADING_MODE_PIN=        # Кодовое слово для переключен
                          # Пример: TRADING_MODE_PIN=mysecret2024
                          # После ввода слова бот отправляет уведомление 🚨 ВАЖНО!
 
-SCAN_TOP_N=20            # Сколько монет сканировать (топ по объёму за 24ч).
+SCAN_TOP_N=20            # Сколько монет сканировать, если профиль не выбран; у профилей — свой отбор в приложении.
                          # Больше = больше возможностей, но больше API-запросов.
 
 MAX_POSITIONS=3          # Начальное значение (1–20). Меняется в реальном времени
@@ -191,7 +191,7 @@ DRAWDOWN_SCALE_FACTOR=0.5         # Множитель размера при п�
                                   # Пример: баланс был $10k, упал до $9k → позиции ×0.5.
 
 # ── Фильтр ликвидности ───────────────────────────────────────────────────
-MIN_VOLUME_USDT=1000000  # Минимальный объём монеты за 24ч в USDT.
+MIN_VOLUME_USDT=1000000  # Минимальный объём монеты за 24ч в USDT: вход в сделку и отбор без профиля.
                          # $1M = только ликвидные монеты. Ниже → риск манипуляций.
 MAX_SPREAD_PCT=0.3       # Максимальный спред bid/ask в %.
                          # 0.3% = на входе и выходе теряем не более 0.3%.
@@ -269,17 +269,10 @@ MACRO_BLACKOUT_ENABLED=true  # Блокировать новые позиции 
 <summary><b>🎓 Онлайн-обучение SAC</b></summary>
 
 ```env
-ONLINE_LEARNING_MODE=periodic  # disabled → выключено (SAC не обучается автоматически)
-                                # online   → gradient steps после КАЖДОЙ сделки
-                                #            ⚠ РИСКОВАННО: серия убытков может испортить модель
-                                # periodic → переобучение каждые N сделок в фоне [РЕКОМЕНДУЕТСЯ]
-                                # hybrid   → periodic + динамические веса стратегий в реальном времени
-
-ONLINE_LEARNING_TRIGGER=50      # Переобучение каждые 50 закрытых сделок (для periodic/hybrid).
-                                # 3 позиции × 10 сделок/день ≈ переобучение каждые ~17 часов.
-
-ONLINE_LEARNING_GRADIENT_STEPS=50  # Шагов градиента за один online-апдейт.
-                                    # Только для режима online. Рекомендуется ≤ 50.
+ONLINE_LEARNING_MODE=disabled   # disabled → модель меняется только кнопками
+                                # periodic → переобучение каждые N сделок профиля в фоне;
+                                #            замена — только на лучшую, допуск за владельцем
+ONLINE_LEARNING_TRIGGER=50      # раз в сколько закрытых сделок профиля
 
 TRAIN_TOP_N=20           # Сколько топ-монет по объёму брать для обучения SAC.
                          # Менять не перезапуская — в приложении: «Все параметры»
@@ -288,7 +281,7 @@ TRAIN_TOP_N=20           # Сколько топ-монет по объёму б
 TRAIN_MIN_CANDLES=2880   # Минимум свечей для символа при обучении SAC.
                          # 2880 = ~1 месяц 15m-данных. Символы с меньшим количеством
                          # пропускаются — слишком мало истории для обучения.
-TOTAL_TIMESTEPS=500000   # Шагов обучения SAC (переопределяется env при ./bitbot job train).
+TOTAL_TIMESTEPS=50000    # Шагов обучения SAC каждой сети на каждом отрезке (переопределяется env при ./bitbot job train).
                          # 500k ≈ 60 мин на CPU. 1M = более качественная модель (~2ч).
 SAC_MODEL_PATH=models/sac_model.zip  # Путь к файлу SAC-модели.
                                      # Переопределяется профилем:
@@ -392,8 +385,7 @@ REDIS_PASSWORD=          # Рекомендуется задать в production
 | `AI_TRUST_SCOREBOARD` | провайдер, чьи прогнозы на 200+ проверках не лучше монетки, не может открыть сделку | вкл. | выкл. | меняет решение |
 | `DATA_QUALITY_GATE` | нет входа по символу со свечами не VALID (устарели, битые, неполные) | вкл. | выкл. | меняет решение |
 | `AI_RAG_CONTEXT` | в промпт AI добавляется, чем заканчивались похожие решения | выкл. | выкл. | меняет решение |
-| `FUNDING_IN_PNL` | выплаты funding входят в результат сделки | выкл. | выкл. | меняет решение |
-| `SAC_V2_ENABLED` | SAC v2 вместо v1; торгует только после допуска в реестре моделей | выкл. | выкл. | меняет решение |
+| `FUNDING_IN_PNL` | выплаты funding входят в результат сделки | вкл. | выкл. | меняет решение |
 | `RECONCILE_AUTOFIX` | бот сам исправляет расхождение позиций с биржей (иначе только сообщает) | выкл. | выкл. | меняет решение |
 | `LOCAL_FALLBACK` | сделка по локальным стратегиям, когда AI/SAC не дали сигнала | выкл. | выкл. | меняет решение |
 | `TELEGRAM_TRUSTED_TRADING` | сделки по постам доверенных Telegram-каналов | выкл. | выкл. | меняет решение |
@@ -422,13 +414,10 @@ AI_STRICT_VALIDATION=      # пусто = как PAPER_TRADING (paper — вкл
                            # лишние поля, выдуманные цены (>2% от снимка), SL/TP не с той стороны — отказ
 FORECASTER=chronos         # chronos | timesfm. timesfm — поправка считается изолированным воркером
                            # TimesFM (.venv-timesfm); работает при включённом переключателе Chronos
-FUNDING_IN_PNL=false       # funding входит в результат сделки (paper — оценка, live — выплаты биржи).
+FUNDING_IN_PNL=<как PAPER_TRADING>  # funding входит в результат сделки (paper — настоящие ставки, live — выплаты биржи).
                            # Знак выплат Bybit не проверен на реальной бирже — проверить на testnet
-PAPER_FUNDING_RATE_8H=0.0001  # ставка funding за 8 ч для оценки в paper (при FUNDING_IN_PNL=true)
 PAPER_SLIPPAGE_PCT=0          # paper-биржа: проскальзывание против нас, доля цены (0.0005 = 0.05%)
 PAPER_LATENCY_S=0             # paper-биржа: задержка исполнения ордера, секунды
-SAC_V2_ENABLED=false       # SAC v2 (train_sac_v2) вместо v1; допуск через реестр моделей
-SAC_V2_MODEL_PATH=models/sac_v2.zip
 SAC_REQUIRE_APPROVAL=true  # модель торгует только после допуска в реестре: Paper — стадии
                            # paper/canary/production, Live — только production
 
