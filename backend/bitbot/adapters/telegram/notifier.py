@@ -11,9 +11,9 @@ Telegram: короткие уведомления владельцу и вход
 - `ask_confirm` — предложение сделки. Решение принимается в приложении
   (`resolve_pending`); нет ответа до таймаута — авто-исполнение или пропуск,
   как настроено.
-- Входящие: только `/start` (кнопка приложения) и `/app` (одноразовая ссылка
-  входа при запуске на своём компьютере), только от владельца. Остальное
-  игнорируется.
+- Входящие от владельца: `/start` (кнопка приложения) и `/app` (одноразовая ссылка
+  входа при запуске на своём компьютере). Приглашения, вход по числу и остальные
+  люди — access.AccessDesk.
 
 Токен — часть URL Bot API: в логи попадают имя метода и описание ошибки,
 а не адрес (плюс общая маскировка секретов в логгере).
@@ -29,6 +29,7 @@ from typing import Any, Callable, Dict, Optional
 
 import httpx
 
+from bitbot.adapters.telegram.access import AccessDesk
 from bitbot.infra.logger import mask_secrets
 
 logger = logging.getLogger(__name__)
@@ -80,8 +81,19 @@ class TelegramNotifier:
         self._emit: "Callable[[str, dict], None] | None" = None
         # Пускать ли уведомление вида kind (тумблер + тихие часы); задаёт TradingBot.
         self.gate: "Callable[[str], bool] | None" = None
+        # Владелец выключил уведомления совсем; задаёт TradingBot.
+        self.muted: "Callable[[], bool]" = lambda: False
         # Одноразовый токен входа для /app; задаёт TradingBot (нужен Redis).
         self.login_issuer: "Callable[[], str] | None" = None
+        # Redis со списком людей; задаёт TradingBot. Нет его — впускать некого.
+        self.people_redis: "Callable[[], Any]" = lambda: None
+        self.access = AccessDesk(
+            self._call,
+            self._chat_id,
+            lambda: self.people_redis(),
+            lambda: app_button(SCREEN_HOME),
+            self._publish,
+        )
 
     # ── жизненный цикл ────────────────────────────────────────────────────────
 
@@ -103,6 +115,7 @@ class TelegramNotifier:
                     "web_app": {"url": webapp_url()},
                 },
             )
+        await self.access.start()
         self._poll_task = asyncio.create_task(self._poll_updates())
         logger.info("Telegram notifier started")
 
@@ -190,7 +203,7 @@ class TelegramNotifier:
         :param kind: Вид уведомления (position_open, new_signal…) — для тумблеров
             и тихих часов. Без вида — приходит всегда (например, «позиция без SL»).
         """
-        if not self._enabled:
+        if not self._enabled or self.muted():
             return
         if kind and self.gate is not None:
             try:
@@ -204,7 +217,7 @@ class TelegramNotifier:
         self, key: str, text: str, parse_mode: str = "Markdown"
     ) -> None:
         """Повторяющийся алерт `key`: первый раз — новое сообщение, дальше — правка его же."""
-        if not self._enabled:
+        if not self._enabled or self.muted():
             return
         markup = app_button(SCREEN_HOME)
         msg_id = self._live_msg_ids.get(key)
@@ -378,7 +391,7 @@ class TelegramNotifier:
             except Exception as e:
                 logger.debug("event %s not published: %s", type_, e)
 
-    # ── входящие: /start и /app ───────────────────────────────────────────────
+    # ── входящие: /start, /app и люди ───────────────────────────────────────────────
 
     async def _poll_updates(self) -> None:
         """Long polling getUpdates; 409 (бота опрашивает другая программа) — ждём."""
@@ -389,14 +402,17 @@ class TelegramNotifier:
                     http_timeout=_POLL_TIMEOUT + 10,
                     offset=self._offset or None,
                     timeout=_POLL_TIMEOUT,
-                    allowed_updates=["message"],
+                    allowed_updates=["message", "callback_query"],
                 )
                 if updates is None:
                     await asyncio.sleep(_POLL_RETRY_S)
                     continue
                 for upd in updates:
                     self._offset = int(upd.get("update_id", 0)) + 1
-                    await self._handle_message(upd.get("message") or {})
+                    if upd.get("callback_query"):
+                        await self.access.on_callback(upd["callback_query"])
+                    else:
+                        await self._handle_message(upd.get("message") or {})
             except asyncio.CancelledError:
                 raise
             except Exception as e:  # приём сообщений не должен ронять бота
@@ -404,6 +420,8 @@ class TelegramNotifier:
                 await asyncio.sleep(_POLL_RETRY_S)
 
     async def _handle_message(self, msg: Dict[str, Any]) -> None:
+        if await self.access.on_message(msg):
+            return
         if str((msg.get("chat") or {}).get("id", "")) != self._chat_id:
             return  # не владелец — молчим
         text = str(msg.get("text") or "").strip().split("@")[0]

@@ -52,11 +52,15 @@ async def check_once(r: Any, started: float, now: Optional[float] = None) -> Non
     interval = cfg.get_trading_interval()
     # Сразу после запуска панели бот ещё поднимается — время цикла не судим.
     age = _cycle_age(r, now) if now - started > interval + STALL_GRACE else None
+    # Выключены все уведомления или именно это — только отметка для приложения.
+    tell = cfg.hot("TELEGRAM_NOTIFY", True) is not False and cfg.get_alert_enabled(
+        "bot_stalled"
+    )
     issue = problem(data.check_healthcheck(), age, interval)
     alerted = r.get(keys.WATCHDOG_ALERT)
     if issue and not alerted:
         r.set(keys.WATCHDOG_ALERT, issue)
-        if cfg.get_alert_enabled("bot_stalled"):
+        if tell:
             await auth.send_owner(
                 f"🛑 Бот не работает: {issue}.\n"
                 "Перезапустите ярлыком BitbotBY или командой "
@@ -64,7 +68,7 @@ async def check_once(r: Any, started: float, now: Optional[float] = None) -> Non
             )
     elif not issue and alerted:
         r.delete(keys.WATCHDOG_ALERT)
-        if cfg.get_alert_enabled("bot_stalled"):
+        if tell:
             await auth.send_owner("✅ Бот снова работает.")
 
 

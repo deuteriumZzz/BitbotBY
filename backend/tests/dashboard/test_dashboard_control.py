@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 from datetime import datetime, timedelta
 from unittest.mock import patch
@@ -393,6 +394,58 @@ def test_candles_from_cache(client, tmp_path, monkeypatch):
     assert client.get("/api/candles?symbol=../etc&tf=15m").status_code == 400
 
 
+def test_all_strategies_are_switched_at_once(keyed):
+    from bitbot.domain.strategies import STRATEGY_REGISTRY
+
+    r, names = StrRedis(), list(STRATEGY_REGISTRY)
+
+    def enabled():
+        rows = keyed.get("/api/strategies", headers=H).json()
+        return {s["name"] for s in rows if s["enabled"]}
+
+    def switch(body):
+        return keyed.post("/api/strategies/bulk", json=body, headers=H).status_code
+
+    with patch.object(data, "get_redis", return_value=r):
+        assert switch({"names": names, "enabled": False}) == 200 and not enabled()
+        assert switch({"names": names[:3], "enabled": True}) == 200
+        assert enabled() == set(names[:3])
+        # ошибка в списке не меняет ничего
+        assert switch({"names": [names[5], "нет такой"], "enabled": True}) == 404
+        assert enabled() == set(names[:3])
+        assert switch({"names": "ema_crossover", "enabled": True}) == 400
+        assert switch({"names": names, "enabled": "да"}) == 400
+
+
+def test_every_strategy_is_described_in_the_app():
+    from pathlib import Path
+
+    from bitbot.domain.strategies import STRATEGY_REGISTRY
+
+    root = Path(__file__).resolve().parents[3]
+    text = (root / "frontend/src/features/strategyInfo.ts").read_text(encoding="utf-8")
+    described = set(re.findall(r"^  ([a-z0-9_]+): \[", text, flags=re.M))
+    assert described == set(STRATEGY_REGISTRY)
+
+
+def test_coin_rules_are_saved_per_profile_and_reset(keyed):
+    r = StrRedis()
+    with patch.object(data, "get_redis", return_value=r):
+        body = {"profile": "bluechip", "pick": {"n": 15, "max_range": 12}}
+        got = keyed.put("/api/coins", json=body, headers=H).json()
+        assert got["bluechip"]["pick"]["max_range"] == 12
+        assert got["altcoin"]["pick"] == got["altcoin"]["default"]
+        assert keyed.get("/api/coins", headers=H).json() == got
+        body["pick"] = {"min_range": 20}  # «от» больше сохранённого «до»
+        bad = keyed.put("/api/coins", json=body, headers=H)
+        assert bad.status_code == 422 and "меньше" in bad.json()["error"]["message"]
+        for wrong in ({"profile": "x", "pick": {}}, {"profile": "meme", "pick": 5}):
+            assert keyed.put("/api/coins", json=wrong, headers=H).status_code == 400
+        back = {"profile": "bluechip", "pick": None}
+        got = keyed.put("/api/coins", json=back, headers=H).json()
+        assert got["bluechip"]["pick"] == got["bluechip"]["default"]
+
+
 def test_symbols_normalised_and_conflicts_rejected(keyed):
     r = StrRedis()
     with patch.object(data, "get_redis", return_value=r):
@@ -666,8 +719,14 @@ def test_sharpe_counts_days_without_trades():
     # Те же сделки, но разнесённые на редкие дни: пустые дни (доходность 0) снижают Sharpe.
     start = datetime(2026, 9, 1)
     pnls = [5 if i % 3 else -4 for i in range(60)]
-    dense = [_trade(p, (start + timedelta(days=i % 20)).date().isoformat()) for i, p in enumerate(pnls)]
-    sparse = [_trade(p, (start + timedelta(days=(i % 20) * 5)).date().isoformat()) for i, p in enumerate(pnls)]
+    dense = [
+        _trade(p, (start + timedelta(days=i % 20)).date().isoformat())
+        for i, p in enumerate(pnls)
+    ]
+    sparse = [
+        _trade(p, (start + timedelta(days=(i % 20) * 5)).date().isoformat())
+        for i, p in enumerate(pnls)
+    ]
     for ts in (dense, sparse):
         ts.sort(key=lambda t: t["exit_time"])
     d, s = data.compute_metrics(dense, 1000), data.compute_metrics(sparse, 1000)

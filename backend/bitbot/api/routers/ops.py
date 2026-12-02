@@ -21,10 +21,12 @@ from bitbot.api.data import (
     g_running,
     g_trades,
     g_win_rate,
+    get_redis,
     get_stats,
     portfolio_key,
     redis_get,
 )
+from bitbot.api.routers.control import _runtime_config
 from bitbot.config.settings import Config
 
 router = APIRouter()
@@ -81,6 +83,9 @@ async def alert_webhook(request: Request) -> JSONResponse:
     if not expected or not hmac.compare_digest(provided.encode(), expected.encode()):
         return JSONResponse({"error": "Forbidden"}, status_code=403)
 
+    cfg = _runtime_config(get_redis())
+    if cfg is not None and cfg.hot("TELEGRAM_NOTIFY", True) is False:
+        return JSONResponse({"status": "muted"})
     payload = await request.json()
     alerts = payload.get("alerts", [])
     if not alerts:

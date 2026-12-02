@@ -11,11 +11,13 @@ from __future__ import annotations
 import asyncio
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
 import time
-from datetime import datetime, timedelta
+from dataclasses import asdict
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
@@ -32,19 +34,22 @@ from fastapi.responses import JSONResponse
 from starlette.requests import HTTPConnection
 
 from bitbot.adapters.sentiment import telegram_login
+from bitbot.adapters.telegram.access import SIGNIN, bot_link
 from bitbot.api import auth, data
 from bitbot.config import ai_providers, keys, registry
-from bitbot.config.settings import STABLECOIN_BASES
 from bitbot.config import secrets as secrets_store
 from bitbot.config.runtime import RISK_PRESETS, RuntimeConfig
-from bitbot.config.settings import Config
+from bitbot.config.runtime.presets import default_pick
+from bitbot.config.settings import STABLECOIN_BASES, Config
 from bitbot.domain import strategies
 from bitbot.domain.types import is_trusted
-from bitbot.ops import emergency, reports
+from bitbot.ops import diagnose, emergency, reports
 from bitbot.ops import jobs as background_jobs
 from bitbot.research import ai_scoreboard as ai_scoreboard_mod
 from bitbot.research import meta_dataset
-from bitbot.storage import bot_bus
+from bitbot.storage import ai_log, bot_bus, people
+
+logger = logging.getLogger(__name__)
 
 
 async def _owner_only(conn: HTTPConnection) -> None:
@@ -142,6 +147,8 @@ def build_state() -> Dict[str, Any]:
             "paused": _redis_str(r, keys.PAUSED) == "1",
             # Первый запуск: бот ждёт, пока владелец его настроит и включит.
             "first_run": _redis_str(r, keys.SETUP_DONE) == "0",
+            # Почему ждёт кнопки «Запустить»: launch, crash, crashes; null — не ждёт.
+            "hold": _redis_str(r, keys.HOLD) or None,
             "paper": paper,
             "mode": _redis_str(r, keys.MODE) or Config.MODE,
             "profile": _redis_str(r, keys.MARKET_PROFILE),
@@ -399,9 +406,10 @@ async def cmd_job(job: str, request: Request) -> JSONResponse:
     if job not in background_jobs.JOBS:
         return _err(404, "unknown_job", "Такой задачи нет.")
     body = await _body(request)
-    return await _command(
-        request, "run_job", {"job": job, "profile": str(body.get("profile", ""))}
-    )
+    args = {"job": job, "profile": str(body.get("profile", ""))}
+    # выбор для бэктеста; допустимые значения проверяет бот
+    args |= {k: body[k] for k in ("months", "coins") if k in body}
+    return await _command(request, "run_job", args)
 
 
 @router.get("/api/jobs")
@@ -415,7 +423,8 @@ async def jobs_status() -> JSONResponse:
 
 @router.post("/api/model/rollback")
 async def cmd_rollback(request: Request) -> JSONResponse:
-    return await _command(request, "rollback_model")
+    profile = str((await _body(request)).get("profile", ""))
+    return await _command(request, "rollback_model", {"profile": profile})
 
 
 @router.post("/api/model/status")
@@ -489,6 +498,46 @@ async def _report(fn: Any, *args: Any) -> JSONResponse:
 async def report_digest(hours: float = 24.0) -> JSONResponse:
     """Сводка по журналу решений за `hours` часов (1…720)."""
     return await _report(reports.digest_text, max(1.0, min(hours, 720.0)))
+
+
+@router.get("/api/diagnose")
+async def get_diagnose(days: int = 7) -> JSONResponse:
+    """«Что с ботом»: простои, падения, торговля против прошлого периода, ошибки AI."""
+    days = max(1, min(days, 30))
+    r = data.get_redis()
+
+    def build() -> Dict[str, Any]:
+        now = datetime.now(timezone.utc)
+        rc = _runtime_config(r)
+        return diagnose.diagnose(
+            days,
+            reports.ledger_records(),
+            data.get_journal(datetime.now() - timedelta(days=2 * days), 5000),
+            ai_log.read(5000, now - timedelta(days=days)),
+            registry.load_history(r, 200) if r is not None else [],
+            ai_mode=rc is not None and rc.get_mode() in ("ai", "hybrid"),
+        )
+
+    try:
+        return JSONResponse(await asyncio.to_thread(build))
+    except Exception:
+        logger.exception("diagnose failed")
+        return _err(500, "report_failed", "Не удалось построить разбор.")
+
+
+@router.get("/api/ai/log")
+async def get_ai_log(limit: int = 50) -> JSONResponse:
+    """Последние запросы к AI: кто ответил, что отброшено и почему."""
+    return JSONResponse(await asyncio.to_thread(ai_log.read, max(1, min(limit, 200))))
+
+
+@router.get("/api/ai/log/{record_id}")
+async def get_ai_log_record(record_id: str) -> JSONResponse:
+    """Один запрос целиком: вопрос и ответ."""
+    rec = await asyncio.to_thread(ai_log.get, record_id)
+    if rec is None:
+        return _err(404, "not_found", "Такой записи нет: журнал хранит 30 дней.")
+    return JSONResponse(rec)
 
 
 @router.get("/api/reports/audit/{decision_id}")
@@ -727,6 +776,27 @@ async def set_strategy(name: str, request: Request) -> JSONResponse:
     return JSONResponse({"name": name, "enabled": enabled})
 
 
+@router.post("/api/strategies/bulk")
+async def set_strategies(request: Request) -> JSONResponse:
+    """«Выделить все» и «Снять все»: включает или выключает список стратегий разом."""
+    rc, r, denied = _rc_or_error(request)
+    if denied is not None:
+        return denied
+    body = await _body(request)
+    names, enabled = body.get("names"), body.get("enabled")
+    if not isinstance(enabled, bool) or not isinstance(names, list):
+        return _err(
+            400, "bad_request", "Нужны names (список) и enabled (true или false)."
+        )
+    unknown = [n for n in names if n not in strategies.STRATEGY_REGISTRY]
+    if unknown:
+        return _err(404, "unknown_strategy", f"Нет такой стратегии: {unknown[0]}.")
+    for name in names:
+        (rc.enable_strategy if enabled else rc.disable_strategy)(name)
+    bot_bus.emit(r, "config.changed", {"keys": ["STRATEGIES"]})
+    return JSONResponse({"ok": True, "changed": len(names)})
+
+
 @router.post("/api/strategies/reset")
 async def reset_strategies(request: Request) -> JSONResponse:
     rc, r, denied = _rc_or_error(request)
@@ -794,6 +864,52 @@ async def put_symbols(request: Request) -> JSONResponse:
             remove(sym)
     bot_bus.emit(r, "config.changed", {"keys": ["SYMBOLS"]})
     return JSONResponse({k: sorted(v) for k, v in lists.items()})
+
+
+def _coins_json(rc: Any) -> Dict[str, Any]:
+    return {
+        p: {"pick": asdict(v), "default": asdict(default_pick(p) or v)}
+        for p, v in rc.coin_picks().items()
+    }
+
+
+@router.get("/api/coins")
+async def get_coins() -> JSONResponse:
+    """Отбор монет каждого профиля: сколько, оборот, движение за сутки."""
+    rc = _runtime_config(data.get_redis())
+    if rc is None:
+        return _err(503, "bot_unreachable", "Нет связи с ботом: Redis недоступен.")
+    return JSONResponse(_coins_json(rc))
+
+
+@router.put("/api/coins")
+async def put_coins(request: Request) -> JSONResponse:
+    """Меняет отбор профиля; `pick: null` — вернуть заводской."""
+    rc, r, denied = _rc_or_error(request)
+    if denied is not None:
+        return denied
+    body = await _body(request)
+    profile, pick = str(body.get("profile", "")), body.get("pick")
+    if profile not in rc.profile_ids():
+        return _err(400, "bad_profile", "Профиль — bluechip, altcoin или meme.")
+    if pick is None:
+        rc.reset_coin_pick(profile)
+    elif not isinstance(pick, dict):
+        return _err(400, "bad_pick", "Отбор — набор чисел.")
+    else:
+        try:
+            rc.set_coin_pick(profile, pick)
+        except ValueError as exc:
+            return _err(422, "bad_pick", str(exc))
+    bot_bus.emit(r, "config.changed", {"keys": ["COINS"]})
+    return JSONResponse(_coins_json(rc))
+
+
+@router.post("/api/coins/preview")
+async def coins_preview(request: Request) -> JSONResponse:
+    body = await _body(request)
+    args = {"profile": str(body.get("profile", "")), "pick": body.get("pick") or {}}
+    return await _command(request, "coins_preview", args)
 
 
 @router.get("/api/alerts")
@@ -1030,6 +1146,7 @@ def _ai_view(rc: Any) -> Dict[str, Any]:
                         "free": m.free,
                         "strong": m.strong,
                         "recommended": m.recommended,
+                        "tier": m.tier,
                     }
                     for m in p.models
                 ],
@@ -1189,6 +1306,7 @@ async def put_secret(service_id: str, request: Request) -> JSONResponse:
             status_code=422,
         )
 
+    facts: Dict[str, Any] = {}
     if fields:
         stored = secrets_store.load_values()
         values = {f.env: stored[f.env] for f in service.fields if f.env in stored}
@@ -1198,14 +1316,14 @@ async def put_secret(service_id: str, request: Request) -> JSONResponse:
             "TESTNET", os.getenv("TESTNET", "").lower() == "true"
         )
         status, message = await secrets_store.validate(
-            service, values, testnet=bool(testnet)
+            service, values, testnet=bool(testnet), facts=facts
         )
         if status == "bad":
             return _err(422, "key_rejected", message)
     else:
         status, message = "ok", "Модель сохранена."
 
-    secrets_store.save(service, fields, model, status, message, _source(request))
+    secrets_store.save(service, fields, model, status, message, _source(request), facts)
     bot_bus.emit(
         data.get_redis(), "secret.changed", {"service": service.id, "status": status}
     )
@@ -1229,9 +1347,12 @@ async def check_secret(service_id: str, request: Request) -> JSONResponse:
     testnet = registry.load_overrides(data.get_redis()).get(
         "TESTNET", os.getenv("TESTNET", "").lower() == "true"
     )
-    status, message = await secrets_store.validate(service, values, testnet=bool(testnet))
+    facts: Dict[str, Any] = {}
+    status, message = await secrets_store.validate(
+        service, values, testnet=bool(testnet), facts=facts
+    )
     # Итог проверки сохраняем как есть, включая «не работает»: так его видно в приложении.
-    secrets_store.save(service, {}, None, status, message, _source(request))
+    secrets_store.save(service, {}, None, status, message, _source(request), facts)
     bot_bus.emit(
         data.get_redis(), "secret.changed", {"service": service.id, "status": status}
     )
@@ -1391,13 +1512,33 @@ _AUTH_ERRORS = {
     "bad_signature": "Подпись Telegram не сходится. "
     "Откройте приложение из своего бота.",
     "expired": "Данные входа устарели. Закройте и снова откройте приложение.",
-    "not_owner": "Это приложение управляет чужим ботом — вход только для владельца.",
+    "not_owner": "Доступ по приглашению.",
 }
 
 
-def _session_response(r: Any, subject: str, source: str) -> JSONResponse:
-    token = auth.create_session(r, subject, source)
+def _session_response(
+    request: Request, r: Any, subject: str, source: str
+) -> JSONResponse:
+    device = auth.device_name(request.headers.get("user-agent", ""), source)
+    token = auth.create_session(r, subject, source, device)
     return JSONResponse({"token": token, "expires_in": auth.SESSION_TTL})
+
+
+def _telegram_session(request: Request, r: Any, tg: str, source: str) -> JSONResponse:
+    """Кому принадлежит Telegram ID: админ, человек из списка или никто."""
+    _, owner = auth.owner_credentials()
+    if owner and tg == str(owner):
+        return _session_response(request, r, tg, source)
+    person = people.by_telegram(r, tg)
+    if person is None:
+        return _err(401, "not_owner", _AUTH_ERRORS["not_owner"])
+    device = auth.device_name(request.headers.get("user-agent", ""), source)
+    return JSONResponse(
+        {
+            "token": people.open_session(r, person, device),
+            "expires_in": people.SESSION_TTL,
+        }
+    )
 
 
 @router.post("/api/auth/telegram")
@@ -1410,13 +1551,80 @@ async def auth_telegram(request: Request) -> JSONResponse:
             _signin_hint("На сервере не настроен Telegram-бот."),
         )
     body = await _body(request)
-    user, code = auth.verify_init_data(str(body.get("initData", "")), token, owner)
+    user, code = auth.read_init_data(str(body.get("initData", "")), token)
     if user is None:
         return _err(401, code, _AUTH_ERRORS[code])
     r = data.get_redis()
     if r is None:
         return _err(503, "bot_unreachable", "Нет связи с ботом: Redis недоступен.")
-    return _session_response(r, str(user["id"]), "miniapp")
+    return _telegram_session(request, r, str(user["id"]), "miniapp")
+
+
+@router.post("/api/auth/signin")
+async def auth_signin_start() -> JSONResponse:
+    """Вход из браузера: число на экран и ссылка на бота, где его надо выбрать."""
+    r = data.get_redis()
+    bot = _redis_str(r, keys.TG_BOT_NAME)
+    if r is None or not bot or not auth.telegram_auth_configured():
+        return _err(
+            503,
+            "auth_unconfigured",
+            _signin_hint("Бот сейчас не на связи. Попробуйте позже."),
+        )
+    started = people.start_signin(r)
+    if started is None:
+        return _err(429, "too_many", "Слишком много входов подряд. Подождите минуту.")
+    return JSONResponse(
+        {
+            "code": started["code"],
+            "secret": started["secret"],
+            "number": started["number"],
+            "url": bot_link(bot, SIGNIN + started["code"]),
+            "expires_in": people.SIGNIN_TTL,
+        }
+    )
+
+
+@router.post("/api/auth/signin/check")
+async def auth_signin_check(request: Request) -> JSONResponse:
+    r = data.get_redis()
+    if r is None:
+        return _err(503, "bot_unreachable", "Нет связи с ботом: Redis недоступен.")
+    body = await _body(request)
+    result, tg = people.check_signin(
+        r, str(body.get("code", "")), str(body.get("secret", ""))
+    )
+    if result == "pending":
+        return JSONResponse({"status": "pending"})
+    if result == "ok":
+        return _telegram_session(request, r, tg, "web")
+    return _err(
+        401,
+        f"signin_{result}",
+        (
+            "Вход отклонён. Начните заново."
+            if result == "denied"
+            else "Время вышло. Начните вход заново."
+        ),
+    )
+
+
+@router.get("/api/auth/me")
+async def auth_me(request: Request) -> JSONResponse:
+    """Чей это вход. Человеку из списка сервер отвечает только здесь."""
+    r, token = data.get_redis(), auth.bearer_token(request.headers)
+    if auth.check_session(r, token):
+        return JSONResponse({"role": "admin"})
+    person = people.session_person(r, token)
+    if person is None:
+        return _err(401, "unauthorized", "Войдите ещё раз.")
+    return JSONResponse(
+        {
+            "role": "member",
+            "name": person.get("name", ""),
+            "until": int(person.get("until") or 0) or None,
+        }
+    )
 
 
 @router.post("/api/auth/desktop/request")
@@ -1453,7 +1661,7 @@ async def auth_desktop_verify(request: Request) -> JSONResponse:
     result = auth.check_desktop_code(r, str(body.get("code", "")))
     if result == "ok":
         _, owner = auth.owner_credentials()
-        return _session_response(r, str(owner), "desktop")
+        return _session_response(request, r, str(owner), _source(request))
     messages = {
         "expired": "Код истёк. Запросите новый.",
         "locked": "Слишком много неверных попыток. Запросите новый код.",
@@ -1473,7 +1681,7 @@ async def auth_local(request: Request) -> JSONResponse:
         r, str(body.get("token", "")), request.headers.get("host", "")
     )
     if result == "ok":
-        return _session_response(r, "local", "local")
+        return _session_response(request, r, "local", "local")
     messages = {
         "disabled": "Локальный вход выключен.",
         "host": "Локальный вход работает только по адресу localhost.",
@@ -1487,33 +1695,80 @@ async def auth_local(request: Request) -> JSONResponse:
     )
 
 
+@router.get("/api/auth/profile")
+async def auth_profile(request: Request) -> JSONResponse:
+    """Имя, ник и фото того, кто вошёл, — из Telegram. Чужой профиль не спросить."""
+    r, token = data.get_redis(), auth.bearer_token(request.headers)
+    _, owner = auth.owner_credentials()
+    if auth.check_session(r, token):
+        tg = str(owner or "")
+    else:
+        person = people.session_person(r, token)
+        if person is None:
+            return _err(401, "unauthorized", "Войдите ещё раз.")
+        tg = person["tg"]
+    return JSONResponse(await asyncio.to_thread(auth.telegram_profile, r, tg))
+
+
+@router.get("/api/auth/sessions")
+async def auth_sessions(request: Request) -> JSONResponse:
+    rows = auth.list_sessions(data.get_redis(), auth.bearer_token(request.headers))
+    if not rows:
+        return _err(401, "unauthorized", "Войдите ещё раз.")
+    return JSONResponse(rows)
+
+
+@router.delete("/api/auth/sessions")
+async def auth_close_all(request: Request) -> JSONResponse:
+    """Выйти на всех устройствах, включая это."""
+    if not auth.close_sessions(
+        data.get_redis(), auth.bearer_token(request.headers), ""
+    ):
+        return _err(401, "unauthorized", "Войдите ещё раз.")
+    return JSONResponse({"ok": True})
+
+
+@router.delete("/api/auth/sessions/{session_id}")
+async def auth_close_one(session_id: str, request: Request) -> JSONResponse:
+    r, token = data.get_redis(), auth.bearer_token(request.headers)
+    if not auth.list_sessions(r, token):
+        return _err(401, "unauthorized", "Войдите ещё раз.")
+    if not auth.close_sessions(r, token, session_id):
+        return _err(404, "unknown_session", "Этот вход уже закрыт.")
+    return JSONResponse({"ok": True})
+
+
 @router.post("/api/auth/logout")
 async def auth_logout(request: Request) -> JSONResponse:
     auth.drop_session(data.get_redis(), auth.bearer_token(request.headers))
+    people.close_session(data.get_redis(), auth.bearer_token(request.headers))
     return JSONResponse({"ok": True})
 
 
 # ── WebSocket ─────────────────────────────────────────────────────────────────
 
 
-async def _ws_authorized(ws: WebSocket) -> bool:
+async def _ws_authorized(ws: WebSocket) -> Optional[str]:
     """Первое сообщение — {type:"auth", token}; токен не в URL, чтобы не попал в логи.
+
+    None — не пускать; строка — сессия, которую надо проверять и дальше (пусто —
+    вход не нужен или это ключ сервера).
 
     token — сессия из входа через Telegram или DASHBOARD_API_KEY.
     """
     key = os.getenv("DASHBOARD_API_KEY", "")
     if not key and not auth.telegram_auth_configured():
-        return True
+        return ""
     try:
         msg = await asyncio.wait_for(ws.receive_json(), timeout=5)
     except Exception:
-        return False
+        return None
     if not isinstance(msg, dict) or msg.get("type") != "auth":
-        return False
+        return None
     token = str(msg.get("token", ""))
     if key and hmac.compare_digest(token.encode(), key.encode()):
-        return True
-    return auth.check_session(data.get_redis(), token) is not None
+        return ""
+    return token if auth.check_session(data.get_redis(), token) else None
 
 
 _WS_ORIGINS = {"tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"}
@@ -1536,7 +1791,8 @@ async def ws_events(ws: WebSocket) -> None:
         await ws.close(code=4403)
         return
     await ws.accept()
-    if not await _ws_authorized(ws):
+    session = await _ws_authorized(ws)
+    if session is None:
         try:
             await ws.close(code=4401)
         except RuntimeError:
@@ -1569,6 +1825,11 @@ async def ws_events(ws: WebSocket) -> None:
                 await ws.send_text(msg["data"])
             if time.monotonic() >= next_beat:
                 next_beat = time.monotonic() + HEARTBEAT_SEC
+                # Вход закрыли на другом устройстве — поток событий тоже кончился.
+                r = data.get_redis()
+                if session and r is not None and not auth.check_session(r, session):
+                    await ws.close(code=4401)
+                    return
                 await ws.send_json(
                     {
                         "type": "heartbeat",

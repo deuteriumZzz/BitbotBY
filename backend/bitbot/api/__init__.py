@@ -9,7 +9,7 @@ import os
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -22,6 +22,7 @@ from bitbot.api.routers import api as _api
 from bitbot.api.routers import control as _control
 from bitbot.api.routers import frontend as _frontend
 from bitbot.api.routers import ops as _ops
+from bitbot.api.routers import people as _people
 from bitbot.config.constants import FRONTEND_DIST
 
 
@@ -35,7 +36,14 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
     prices.cancel()
 
 
-app = FastAPI(title="BitbotBY Dashboard", docs_url=None, lifespan=_lifespan)
+# Описание API наружу не отдаём: посторонним незачем знать список маршрутов.
+app = FastAPI(
+    title="BitbotBY Dashboard",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+    lifespan=_lifespan,
+)
 
 # /webhook/alerts проверяет свой секрет (ALERTMANAGER_WEBHOOK_SECRET) сам.
 _NO_AUTH_PATHS = {"/health", "/metrics", "/app", "/webhook/alerts"}
@@ -126,8 +134,10 @@ app.add_middleware(
 )
 app.add_middleware(_BodyLimit)
 
-app.include_router(_api.router)
+# Данные бота — только админу: у обоих маршрутизаторов одна и та же проверка входа.
+app.include_router(_api.router, dependencies=[Depends(_control._owner_only)])
 app.include_router(_control.router)
+app.include_router(_people.router)
 app.include_router(_ops.router)
 app.include_router(_frontend.router)
 if (_WEBAPP_DIST / "index.html").exists():
