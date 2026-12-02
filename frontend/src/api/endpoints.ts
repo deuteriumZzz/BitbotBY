@@ -15,7 +15,18 @@ export const EP = {
   authLocal: "/api/auth/local",
   authDesktopRequest: "/api/auth/desktop/request",
   authDesktopVerify: "/api/auth/desktop/verify",
+  authSignin: "/api/auth/signin",
+  authSigninCheck: "/api/auth/signin/check",
+  authMe: "/api/auth/me",
+  authProfile: "/api/auth/profile",
+  authSessions: "/api/auth/sessions",
+  authSession: (id: string) => `/api/auth/sessions/${id}`,
   authLogout: "/api/auth/logout",
+
+  // люди с доступом (только админ)
+  people: "/api/people",
+  person: (id: string) => `/api/people/${id}`,
+  personAct: (id: string, action: string) => `/api/people/${id}/${action}`,
 
   // бот и команды
   botPause: "/api/bot/pause",
@@ -27,6 +38,8 @@ export const EP = {
 
   // торговля
   symbols: "/api/symbols",
+  coins: "/api/coins",
+  coinsPreview: "/api/coins/preview",
   candles: (symbol: string) => `/api/candles?symbol=${q(symbol)}&tf=15m&limit=200`,
   position: (tradeId: number | string | null) => `/api/positions/${tradeId}`,
   positionClose: (tradeId: number | string | null) => `/api/positions/${tradeId}/close`,
@@ -35,6 +48,7 @@ export const EP = {
   strategies: "/api/strategies",
   strategy: (name: string) => `/api/strategies/${name}`,
   strategiesReset: "/api/strategies/reset",
+  strategiesBulk: "/api/strategies/bulk",
   riskPresets: "/api/risk/presets",
 
   // результаты
@@ -42,7 +56,9 @@ export const EP = {
   pnlDaily: (days: number) => `/api/pnl/daily?days=${days}`,
   metrics: (period: string) => `/api/metrics?period=${period}`,
   metricsExecution: (period: string) => `/api/metrics/execution?period=${period}`,
-  reportsDigest: (hours: number) => `/api/reports/digest?hours=${hours}`,
+  diagnose: (days: number) => `/api/diagnose?days=${days}`,
+  aiLog: "/api/ai/log?limit=100",
+  aiLogRecord: (id: string) => `/api/ai/log/${q(id)}`,
   reportsAudit: (id: string) => `/api/reports/audit/${q(id)}`,
   reportsDbcheck: "/api/reports/dbcheck",
 

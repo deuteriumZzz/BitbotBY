@@ -6,10 +6,11 @@ import { inHours } from "../../lib/idle";
 import type { SecretItem } from "../../lib/types";
 import { actions } from "../../store/actions";
 import { useStore } from "../../store";
-import { Bank, Clock, Coins, Globe, Moon, SunHorizon } from "@phosphor-icons/react";
+import { Bank, Clock, Globe, ListPlus, Moon, SunHorizon } from "@phosphor-icons/react";
 import { Coin } from "../../components/coin";
 
 import { Tiles } from "../../components/irow";
+import { More } from "../../components/more";
 import { Q } from "../../components/tooltip";
 import { cfg } from "../bots";
 
@@ -69,50 +70,15 @@ export const STATUS: Record<SecretItem["status"], [string, string]> = {
 
 const LIST_NAME = { forced: "Всегда сканировать", excluded: "Исключить из скана" } as const;
 
-/** Живёт в узле «Сканер» вкладки «Бот». */
-const SCAN_N = [20, 50, 100, 200] as const;
-
-export function SymbolsCard() {
+/** Складка внизу «Какие монеты берём»: нужна редко. */
+export function OwnLists() {
   const symbols = useStore((s) => s.symbols);
-  const n = useStore((s) => Number(cfg(s.config, "SCAN_TOP_N", 20)));
-  const [own, setOwn] = useState("");
-  const setN = (v: number) => v >= 1 && v <= 200 && v !== n && void actions.patchConfig({ SCAN_TOP_N: Math.round(v) });
+  const [open, setOpen] = useState(false);
+  const { forced, excluded } = symbols;
+  const sub = [forced.length && `всегда: ${forced.length}`, excluded.length && `исключены: ${excluded.length}`].filter(Boolean).join(" · ") || "добавить или исключить монету вручную";
   return (
-    <article className="card">
-      <div className="card-h">
-        <h2>Монеты</h2>
-        <Q tip="Сколько монет из топа по объёму бот смотрит каждый цикл. «Всегда сканировать» — эти монеты проверяются всегда, даже вне топа. «Исключить» — бот никогда ими не торгует." />
-      </div>
-      <div className="field">
-        <div className="field-h">
-          <span>
-            <Coins /> Монет в скане
-          </span>
-          <output className="num">{n}</output>
-        </div>
-        <div className="quick">
-          {SCAN_N.map((v) => (
-            <button key={v} className="btn" type="button" aria-pressed={n === v} onClick={() => setN(v)}>
-              {v}
-            </button>
-          ))}
-          <span className="numf" style={{ flex: "none", width: 92 }}>
-            <input
-              type="number"
-              min="1"
-              max="200"
-              step="1"
-              inputMode="numeric"
-              value={own}
-              placeholder="своё"
-              aria-label="Своё число монет в скане, от 1 до 200"
-              onChange={(e) => setOwn(e.target.value)}
-              onBlur={() => (own && setN(Number(own)), setOwn(""))}
-              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-            />
-          </span>
-        </div>
-      </div>
+    <More icon={<ListPlus weight="bold" />} title="Свои списки" sub={sub} open={open} onToggle={() => setOpen(!open)}>
+      <p className="note-soon">«Всегда сканировать» — бот смотрит эти монеты каждый цикл, даже если они не прошли отбор. «Исключить» — никогда не откроет по ним сделку.</p>
       {(["forced", "excluded"] as const).map((l) => (
         <SymbolList key={l} list={l} items={symbols[l]} />
       ))}
@@ -132,7 +98,7 @@ export function SymbolsCard() {
           </div>
         </div>
       ) : null}
-    </article>
+    </More>
   );
 }
 

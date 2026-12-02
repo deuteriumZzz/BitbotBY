@@ -4,12 +4,20 @@
 import { ApiError } from "../lib/api";
 import { plural } from "../lib/format";
 import type {
+  AiLogFull,
+  Diagnosis,
   AiState,
   Alert,
   BotEvent,
+  CoinPick,
+  CoinPicks,
+  CoinPreview,
+  CoinRow,
   BotNode,
   Candle,
   CycleTrace,
+  Person,
+  Session,
   ConfigValues,
   DailyRow,
   JournalTrade,
@@ -72,7 +80,7 @@ const REJECTS = [
   "сильная корреляция с открытой позицией",
   "мало ликвидности или широкий спред",
   "достигнут лимит нагрузки портфеля",
-  "стратегия отключена kill-switch",
+  "стратегия отключена: последние сделки в минусе",
 ];
 
 // ── Состояние ─────────────────────────────────────────────────────────────────
@@ -82,6 +90,7 @@ const strategies = structuredClone(fixtures.strategies) as Strategy[];
 const secrets = structuredClone(fixtures.secrets) as SecretItem[];
 for (const s of secrets) {
   if (!["bybit", "groq", "gemini", "telegram"].includes(s.service)) continue;
+  if (s.service === "bybit") s.facts = { withdraw: false, trade: true, ip_bound: false, until: "2027-02-20" };
   Object.assign(s, { status: "ok", message: "Ключ проверен.", checked_at: Date.now() / 1000 - 3600 });
   for (const f of s.fields)
     if (!f.optional) Object.assign(f, { set: true, last4: f.secret ? "a9F2" : null, value: f.secret ? null : "1200450" });
@@ -367,6 +376,8 @@ for (const [sym, side, move, hours] of [["SOL/USDT", "long", 1.006, 7], ["ETH/US
   p.price = PRICES[sym] = p.entry * move;
   p.opened_at = Date.now() / 1000 - hours * 3600;
 }
+// `?mock&pos=9` — много позиций сразу: проверить, что терминал не превращается в полотно.
+for (const sym of Object.keys(PRICES).slice(0, Number(new URLSearchParams(location.search).get("pos") ?? 0))) if (!positions[sym]) open(sym, "long");
 
 function closePos(symbol: string, fraction = 1, reason = "manual_app"): void {
   const p = positions[symbol];
@@ -412,8 +423,12 @@ function state() {
     cycle: lastCycle,
     ops_status: {
       mode: bot.paper ? "paper" : "live", prompt_version: "demo", forecaster: "none", ws: null, backup: null, emergency: 0,
+      stress: { down: 324, up: -512, loss_pct: 0.05, n: 2, equity: 10081 },
+      duel: { n: 148, need: 200, sac: 0.56, ai: 0.51, proven: false, votes: false },
+      orchestrator: { cycles: 38, skipped: 5, seen: 760, asked: 141 },
       flags: { MACRO_BLACKOUT_ENABLED: true, DRAWDOWN_SCALE_ENABLED: true, PARTIAL_TP_ENABLED: true, LIVE_ALPHA_KILL_ENABLED: true,
-        DATA_QUALITY_GATE: bot.paper, SAC_REQUIRE_APPROVAL: true, DB_BACKUP_ENABLED: true, RISK_GATE_SHADOW: true, AI_RAG_CONTEXT: false },
+        SAC_REQUIRE_APPROVAL: true,
+        ...Object.fromEntries(["DATA_QUALITY_GATE", "DB_BACKUP_ENABLED", "WS_SHADOW_ENABLED", "RISK_GATE_SHADOW", "AI_SANITIZE_PROMPT", "AI_STRICT_VALIDATION", "AI_RAG_CONTEXT", "FUNDING_IN_PNL"].map((k) => [k, config[k].value === true])) },
       // В демо live: сверка 2 мин назад, один ордер ждёт ответа биржи.
       reconcile: bot.paper ? null : { at: Date.now() / 1000 - 120, problems: [], pending_orders: 1 },
       ts: new Date().toISOString(),
@@ -706,10 +721,13 @@ const NUMERIC = ["int", "float", "pct"];
 
 const configHistory: { ts: number; by: string; changes: { key: string; label: string; old: unknown; new: unknown }[] }[] = [];
 
-const jobGroup: Record<string, string> = { backtest: "backtest", train: "sac", tune: "sac", alpha_report: "alpha_report", live_divergence: "live_divergence", ai_isolation: "ai_isolation" };
+const jobGroup: Record<string, string> = { backtest: "backtest", train: "sac", tune: "sac", alpha_report: "alpha_report", live_divergence: "live_divergence", ai_isolation: "ai_isolation", forecast_report: "forecast_report" };
 const busyGroups = new Set<string>();
-let modelBackup = false;
-let backupProfile: string | null = null;
+const canRollback: Record<string, boolean> = { altcoin: true };
+const sacFolds = (v: [number, number][]) => v.map(([sac_pct, bh_pct], i) => ({ from: Date.now() - (4 - i) * 91 * 864e5, to: Date.now() - (3 - i) * 91 * 864e5, sac_pct, bh_pct, win: sac_pct > Math.max(0, bh_pct) }));
+const SAC_GOOD = { sac_pct: 9.6, bh_pct: 4.1, unseen_pct: 5.2, cmp_pct: 3.4, prev_pct: 1.1, coins: 15, coins_profit: 11, folds: sacFolds([[4.2, -2.1], [1.7, 3.5], [2.9, 1.4], [3.4, 2.6]]), folds_won: 3, passed: true, reasons: [], in_market: 0.46, trades: 412, stops: 31, worse: false };
+const SAC_BAD = { sac_pct: -3.2, bh_pct: 1, unseen_pct: -4.6, cmp_pct: -2.4, prev_pct: 1.5, coins: 15, coins_profit: 4, folds: sacFolds([[-1.9, 0.8], [1.1, -3.2], [-0.7, 2.2], [-2.4, 3.6]]), folds_won: 1, passed: false, reasons: ["fold_share", "ci_low_excess"], in_market: 0.61, trades: 980, stops: 88, worse: true };
+const lastJobs: Record<string, unknown> = { train: { job: "train", ok: true, at: 1790000000, profile: "altcoin", market: "linear", ...SAC_BAD } };
 const trainedAt: Record<string, string | null> = { bluechip: "2026-09-12T10:00:00Z", altcoin: "2026-10-02T08:30:00Z", meme: null };
 const modelStage: Record<string, string> = { bluechip: "paper" };
 const PROFILE_INFO = [
@@ -735,28 +753,30 @@ function startJob(job: string, b: Body) {
         job === "backtest"
           ? { symbol: "BTC/USDT", strategy: strategies[i - 1].name }
           : job === "train"
-            ? { step: i * 5000, total: steps * 5000, eta_min: Math.round((steps - i) * 3) }
+            ? { step: i * 5000, total: steps * 5000, fold: Math.ceil((i / steps) * 4), folds: 4, eta_min: Math.round((steps - i) * 3) }
             : job === "tune"
-              ? { trial: Math.ceil((i / steps) * 30), total: 30, best_pnl: 400 + i * 20, eta_min: Math.round((steps - i) * 9) }
+              ? { trial: Math.ceil((i / steps) * 30), total: 30, eta_min: Math.round((steps - i) * 9) }
               : {};
-      emit("job.progress", { job, pct, ...extra });
+      emit("job.progress", { job, pct, profile, ...extra });
       return;
     }
     clearInterval(tick);
     busyGroups.delete(group);
     if (job === "train" || job === "tune") {
-      modelBackup = true;
-      backupProfile = profile;
+      canRollback[profile] = true;
       trainedAt[profile] = new Date().toISOString();
       delete modelStage[profile]; // новый файл модели снова ждёт допуска
     }
     const result: Record<string, unknown> =
       job === "backtest"
-        ? { n: strategies.length, months: 12, timeframe: "15m", best: { strategy: "liquidity_sweep", sharpe: -0.05, trades: 1771 } }
+        ? { n: strategies.length, months: Number(b.months ?? 3), coins: Number(b.coins ?? 5), enough: 14, significant: 0, timeframe: PROFILE_INFO.find((x) => x.id === profile)?.timeframe, best: { strategy: "liquidity_sweep", sharpe: -0.05, trades: 1771 } }
         : job === "train" || job === "tune"
-          ? { sac_pct: -4.2, bh_pct: 18.6, worse: true }
+          ? SAC_BAD
+          : job === "forecast_report"
+          ? { output: "chronos: не лучше простой догадки — ошибка +19%, направление 53% (случайность даёт до 62%).\n\nBTC/USDT  ошибка к «цена не изменится»: +31%   направление угадано: 54%" }
           : { output: job === "alpha_report" ? "strategy      n   sharpe   p-value\nema_crossover 120 -0.12    0.81\n0/20 значимы после поправки Bonferroni" : "расхождение исполнения: +0.04% на сделку" };
-    emit("job.done", { job, ok: true, ...result });
+    lastJobs[job] = { job, ok: true, at: Math.round(Date.now() / 1000), profile, market: String(config.MARKET_TYPE?.value ?? "linear"), ...result };
+    emit("job.done", lastJobs[job] as Record<string, unknown>);
     emit("config.changed", { keys: [] });
   }, 300);
   return done(b, { ok: true, started: true, job });
@@ -911,6 +931,41 @@ const EMERGENCY_LEVELS: Record<string, string> = {
   "4": "закрыть ВСЕ позиции и оставить паузу",
 };
 
+// Люди с доступом. `?mock&as=login` — экран входа, `?mock&as=member` — кабинет приглашённого.
+let guest: string | null = new URLSearchParams(location.search).get("as");
+let signinAt = 0;
+const daysAgo = (days: number) => Math.floor(Date.now() / 1000 - days * 86400);
+const person = (id: string, name: string, state: Person["state"], more: Partial<Person>): Person => ({
+  id, name, state, username: "", until: null, invite_until: null, tg_bound: false, tg_name: "", tg_username: "", asked: null, last_login: null, ...more,
+});
+let sessions: Session[] = [
+  { id: "s1", device: "Mac, Chrome", at: daysAgo(0.02), current: true },
+  { id: "s2", device: "iPhone, Telegram", at: daysAgo(0.4), current: false },
+];
+let people: Person[] = [
+  person("p1", "Сергей", "active", { username: "sergey_demo", tg_bound: true, tg_username: "sergey_demo", tg_name: "Сергей", until: daysAgo(-60), last_login: daysAgo(1) }),
+  person("p2", "Марина", "waiting", { username: "marina_demo", tg_bound: true, tg_username: "mm_2026", tg_name: "Марина К.", asked: daysAgo(0.01) }),
+  person("p3", "Олег", "invited", { username: "oleg_demo", invite_until: daysAgo(-0.8) }),
+];
+const demoLink = () => `https://t.me/my_demo_bot?start=i_${Math.random().toString(36).slice(2, 14)}${Math.random().toString(36).slice(2, 14)}`;
+
+function peopleRoute(method: string, p: string, b: Body): unknown {
+  const [, id, action] = p.match(/^\/api\/people(?:\/([^/]+))?(?:\/([^/]+))?$/) ?? [];
+  if (!id && method === "GET") return { bot: "my_demo_bot", online: false, people };
+  if (!id) {
+    const made = person(`p${Date.now()}`, String(b.name), "invited", { username: String(b.username ?? "").replace(/^@/, "").toLowerCase(), until: b.until, invite_until: daysAgo(-1) });
+    people = [...people, made];
+    return { person: made, link: demoLink() };
+  }
+  const x = people.find((y) => y.id === id) ?? fail(404, "unknown_person", "Такого человека нет в списке.");
+  if (method === "DELETE") people = people.filter((y) => y !== x);
+  else if (method === "PATCH") x.until = b.until;
+  else if (action === "link") Object.assign(x, { state: "invited", invite_until: daysAgo(-1), tg_bound: false });
+  else if (action === "deny") Object.assign(x, { state: "burned", tg_bound: false });
+  else x.state = action === "block" ? "blocked" : "active";
+  return { person: x, ...(action === "link" ? { link: demoLink() } : {}) };
+}
+
 let launcher: Record<string, unknown> = { local: true, autostart: true, keep_awake: false, phone: true, helper: true, result: null };
 
 function route(method: string, path: string, body: unknown): unknown {
@@ -920,7 +975,26 @@ function route(method: string, path: string, body: unknown): unknown {
   const q = url.searchParams;
   const route = `${method} ${p}`;
 
+  if (guest && !p.startsWith("/api/auth/")) fail(401, "unauthorized", "Войдите через Telegram.");
+  if (p.startsWith("/api/people")) return peopleRoute(method, p, b);
+
   switch (route) {
+    case "GET /api/auth/me":
+      return guest === "member" ? { role: "member", name: "Сергей", until: daysAgo(-60) } : fail(401, "unauthorized", "Войдите ещё раз.");
+    case "GET /api/auth/profile":
+      return { name: guest ? "Сергей" : "Дмитрий", username: "demo_user", photo: null };
+    case "GET /api/auth/sessions":
+      return sessions;
+    case "DELETE /api/auth/sessions":
+      guest = "login";
+      return { ok: true };
+    case "POST /api/auth/signin":
+      signinAt = Date.now();
+      return { code: "demo", secret: "demo", number: 47, url: "https://t.me/my_demo_bot?start=l_demo", expires_in: 180 };
+    case "POST /api/auth/signin/check":
+      if (Date.now() - signinAt < 8000) return { status: "pending" };
+      guest = "member";
+      return { token: "demo" };
     case "GET /api/state":
       return state();
     case "GET /api/positions":
@@ -961,6 +1035,14 @@ function route(method: string, path: string, body: unknown): unknown {
     }
     case "GET /api/signals/pending":
       return Object.values(pending);
+    case "GET /api/coins":
+      return coinPicks;
+    case "PUT /api/coins":
+      coinPicks[b.profile].pick = b.pick ? { ...coinPicks[b.profile].pick, ...b.pick } : { ...coinPicks[b.profile].default };
+      emit("config.changed", { keys: ["COINS"] });
+      return coinPicks;
+    case "POST /api/coins/preview":
+      return done(b, { ok: true, ...coinPreview(b.profile, b.pick) });
     case "GET /api/symbols":
       return lists;
     case "GET /api/ai":
@@ -1004,8 +1086,10 @@ function route(method: string, path: string, body: unknown): unknown {
       emit("emergency", { level: target });
       return done(b, { ok: true, level: target });
     }
-    case "GET /api/reports/digest":
-      return { text: `Сводка за ${q.get("hours") ?? 24} ч (демо)\nРешений: 42 · входов: 3 · отказов риска: 7` };
+    case "GET /api/diagnose":
+      return demoDiagnosis(Number(q.get("days") ?? 7));
+    case "GET /api/ai/log":
+      return AI_LOG.map(({ prompt: _p, answer: _a, ...row }) => row);
     case "GET /api/reports/dbcheck":
       return { text: "Проверка базы сделок (демо): integrity_check ok, таблиц 3." };
     case "POST /api/config/reset":
@@ -1014,13 +1098,13 @@ function route(method: string, path: string, body: unknown): unknown {
       return { ok: true };
     case "GET /api/jobs":
       return { running: Object.fromEntries([...busyGroups].map((g) => [g, "app"])), progress: {},
-        rollback_available: modelBackup,
-        backup_profile: backupProfile,
+        last: lastJobs,
         profiles: PROFILE_INFO.map((p) => ({
           ...p,
           model_path: `models/sac_model_${p.id}.zip`,
           model_exists: trainedAt[p.id] !== null,
           trained_at: trainedAt[p.id],
+          can_rollback: Boolean(canRollback[p.id]),
           active: p.id === bot.profile,
         })),
       };
@@ -1034,7 +1118,8 @@ function route(method: string, path: string, body: unknown): unknown {
           trained: trainedAt[p.id] ? Math.round(Date.parse(trainedAt[p.id]!) / 1000) : null,
           stage: trainedAt[p.id] === null ? "unregistered" : (modelStage[p.id] ?? "candidate"),
           model_id: trainedAt[p.id] && `sac_${p.id}_demo`,
-          metrics: trainedAt[p.id] ? { sac_pct: 6.4, bh_pct: 4.1, worse: false } : {},
+          metrics: !trainedAt[p.id] ? {} : p.id === "bluechip" ? SAC_GOOD : SAC_BAD,
+          trades: p.id === "bluechip" ? 62 : 8,
         })),
       });
     case "POST /api/model/approve":
@@ -1053,10 +1138,10 @@ function route(method: string, path: string, body: unknown): unknown {
         },
       };
     case "GET /api/meta/status":
-      return { have: 37, need: 500, wins: 17, last: new Date().toISOString(), unmatched: 3, not_recorded: 0 };
+      return { have: 37, need: 500, wins: 17, last: new Date().toISOString(), unmatched: 3, not_recorded: 0, ready: false, honest: false, break_even: 0.38,
+        bins: [{ n: 9, promised: 0.63, won: 0.44 }, { n: 6, promised: 0.72, won: 0.17 }, { n: 8, promised: 0.79, won: 0.1 }, { n: 14, promised: 0.86, won: 0.31 }] };
     case "POST /api/model/rollback":
-      if (!modelBackup) return done(b, err("no_backup", "Резервная копия модели не найдена."));
-      modelBackup = false;
+      if (!canRollback[b.profile]) return done(b, err("no_backup", "Прежней версии этой модели нет."));
       emit("model.rolled_back", {});
       return done(b, { ok: true, rolled_back: true });
     case "POST /api/bot/restart":
@@ -1073,6 +1158,10 @@ function route(method: string, path: string, body: unknown): unknown {
       bot.profile = b.name;
       emit("config.changed", { keys: ["MARKET_PROFILE"], profile: b.name });
       return { profile: b.name };
+    case "POST /api/strategies/bulk":
+      strategies.filter((s) => b.names.includes(s.name)).forEach((s) => (s.enabled = b.enabled));
+      emit("config.changed", { keys: ["STRATEGIES"] });
+      return { ok: true };
     case "POST /api/strategies/reset":
       strategies.forEach((s) => (s.enabled = !s.experimental));
       emit("config.changed", { keys: ["STRATEGIES"] });
@@ -1084,6 +1173,11 @@ function route(method: string, path: string, body: unknown): unknown {
   }
 
   let m: RegExpMatchArray | null;
+  if (method === "DELETE" && (m = p.match(/^\/api\/auth\/sessions\/(.+)$/))) {
+    sessions = sessions.filter((s) => s.id !== m![1]);
+    return { ok: true };
+  }
+  if (method === "GET" && (m = p.match(/^\/api\/ai\/log\/(.+)$/))) return AI_LOG.find((r) => r.id === m![1]) ?? fail(404, "not_found", "Такой записи нет.");
   if (method === "GET" && (m = p.match(/^\/api\/ai\/providers\/(.+)\/models$/))) {
     const prov = ai.providers.find((x) => x.id === m![1]) ?? fail(404, "unknown_provider", "Нет такого провайдера.");
     if (!prov.key_set && !prov.key_optional) fail(400, "no_key", "Сначала добавьте ключ.");
@@ -1166,3 +1260,57 @@ export const mock = {
     };
   },
 };
+
+// ── Отбор монет ───────────────────────────────────────────────────────────────
+
+const pickOf = (n: number, min_volume: number, max_range: number): CoinPick => ({ n, min_volume, max_volume: 0, min_range: 0, max_range });
+const coinPicks: CoinPicks = Object.fromEntries(
+  (
+    [
+      ["bluechip", pickOf(20, 1e6, 15)],
+      ["altcoin", pickOf(100, 1e6, 30)],
+      ["meme", pickOf(50, 5e5, 60)],
+    ] as const
+  ).map(([id, p]) => [id, { pick: { ...p }, default: { ...p } }]),
+);
+/** [монета, оборот в млн $, движение за сутки в %] — похоже на настоящий рынок: рядом с BTC стоят разогнанные. */
+const BOARD: Record<string, [string, number, number][]> = {
+  bluechip: [["BTC", 4473, 3], ["ETH", 1596, 3], ["SOL", 317, 3.3], ["ZEC", 272, 17.2], ["XRP", 168, 3.2], ["HYPE", 150, 5.5], ["NEAR", 99, 9.9], ["SUI", 36, 4.5], ["ADA", 36, 4.1], ["LINK", 23, 3.7], ["XMR", 20, 5.8], ["BNB", 19, 2.7], ["UNI", 18, 4.8], ["LTC", 14, 3.5], ["AVAX", 12, 3.3], ["HBAR", 9, 4.2], ["XLM", 7, 4], ["BCH", 7, 3.1], ["TRX", 6, 2], ["DOT", 5, 4.2]],
+  altcoin: [["FIGHT", 228, 71.8], ["EVAA", 134, 67.3], ["ENA", 73, 6.1], ["VANA", 34, 33.2], ["WLD", 19, 5.9], ["AAVE", 18, 3.7], ["INJ", 14, 6.7], ["TAO", 14, 4.6], ["ARB", 13.5, 6.1], ["STRK", 12, 13.8], ["OP", 9, 5.2], ["APT", 8, 4.9], ["FIL", 7, 5.5], ["ATOM", 6, 4], ["TIA", 5, 8.3], ["SEI", 4, 6.6], ["JUP", 3, 7.1]],
+  meme: [["MEME", 124, 152], ["DOGE", 63, 3.9], ["TRUMP", 60, 16.9], ["PEPE", 51, 5.5], ["FARTCOIN", 6, 4.6], ["WIF", 4.5, 4.7], ["BONK", 4.2, 4.5], ["PNUT", 3.6, 12.9], ["SHIB", 3.2, 3.4]],
+};
+function coinPreview(profile: string, p: CoinPick): CoinPreview {
+  const row = ([s, v, range]: [string, number, number]): CoinRow => ({ symbol: `${s}/USDT`, volume: v * 1e6, range });
+  const mine = BOARD[profile].map(row).filter((c) => !lists.excluded.includes(c.symbol) && c.volume >= p.min_volume && (!p.max_volume || c.volume <= p.max_volume));
+  const calm = (c: CoinRow) => c.range >= p.min_range && (!p.max_range || c.range <= p.max_range);
+  const fit = mine.filter(calm);
+  const out = mine.filter((c) => !calm(c));
+  return { profile, fit: fit.length, coins: fit.slice(0, p.n), out, out_n: out.length, classes: { bluechip: 20, altcoin: 427, meme: 51 } };
+}
+
+// ── Что с ботом и журнал AI ───────────────────────────────────────────────────
+
+const ago = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+const AI_LOG: AiLogFull[] = [
+  { id: "d.1", ts: ago(0.2), provider: "groq", model: "openai/gpt-oss-120b", status: "ok", symbols: ["BTC/USDT", "SOL/USDT"], signals: [{ symbol: "SOL/USDT", action: "buy", confidence: 0.71 }], dropped: [], prompt: "You are a market analyst…\nBTC/USDT price 98 200, rsi 54…", answer: '{"trades":[{"symbol":"SOL/USDT","action":"buy","p_win":0.71}]}' },
+  { id: "d.2", ts: ago(0.5), provider: "groq", model: "openai/gpt-oss-120b", status: "ok", symbols: ["BTC/USDT", "ETH/USDT"], signals: [], dropped: [{ symbol: "PEPE2/USDT", why: ["unknown_symbol"] }, { symbol: "ETH/USDT", why: ["entry_off_snapshot", "sl_tp_wrong_side"] }], prompt: "You are a market analyst…", answer: '{"trades":[{"symbol":"PEPE2/USDT","action":"buy"},{"symbol":"ETH/USDT","entry":9100}]}' },
+  { id: "d.3", ts: ago(1), provider: "gemini", model: "gemini-flash-latest", status: "bad_format", error: "Expecting ',' delimiter: line 1 column 80", symbols: ["BTC/USDT"], dropped: [], prompt: "You are a market analyst…", answer: "Конечно! Вот мой анализ рынка: биткоин выглядит…" },
+  { id: "d.4", ts: ago(1.3), provider: "groq", model: "openai/gpt-oss-120b", status: "rate_limit", error: "429 Rate limit reached, try again in 12m", symbols: ["BTC/USDT"], dropped: [], prompt: "You are a market analyst…", answer: "" },
+];
+const demoDiagnosis = (days: number): Diagnosis => ({
+  days,
+  uptime: 0.91,
+  findings: [
+    { level: "warn", area: "bot", title: "Бот молчал 3 ч 20 мин: работал 91% времени", text: "Дольше всего — 2 ч 10 мин: выключился без предупреждения: питание, сон компьютера или Docker." },
+    { level: "info", area: "trade", title: "Хуже или лучше не стало", text: "Средняя сделка -0.84 $, было -0.61 $: такая разница бывает и случайно." },
+    { level: "warn", area: "trade", title: "Период в минусе: -42.10 $", text: "Из 42.10 $ минуса комиссии — 18.40 $. Больше всего потеряно на выходах «{exit:sl}»: -96.20 $, сделок 21." },
+    { level: "warn", area: "ai", title: "AI ошибается в ответах: 2 из 14", text: "Выдуманные монеты и цены, стоп не с той стороны или сломанный формат. Бот такие ответы отбрасывает. Подробности — в журнале AI." },
+    { level: "info", area: "ai", title: "AI не ответил 3 раз из 17", text: "{ai:rate_limit} — 3." },
+  ],
+  timeline: [
+    { at: ago(2), kind: "setting", text: "Мин. уверенность сигнала: 0.6 → 0.7" },
+    { at: ago(9), kind: "start", text: "Бот запущен" },
+    { at: ago(11.2), kind: "gap", text: "Молчал 2 ч 10 мин: выключился без предупреждения: питание, сон компьютера или Docker" },
+    { at: ago(20), kind: "crash", text: "Упал и перезапускается: bybit GET /v5/market/time" },
+  ],
+});

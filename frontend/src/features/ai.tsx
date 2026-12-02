@@ -1,4 +1,4 @@
-// Раздел «AI»: два ключа (основной и запасной) и табло честности прогнозов (живёт в «Обучении»).
+// Раздел «AI»: два ключа (основной и запасной) и табло честности прогнозов (живёт в «Аналитике»).
 // Провайдера бот узнаёт по ключу, порядок и модель выбирает сам (bitbot.config.ai_providers.chain).
 
 import { aiLogo } from "../components/brand";
@@ -14,8 +14,11 @@ import { actions } from "../store/actions";
 import { useStore } from "../store";
 import { Icon } from "../components/icon";
 import { Skel } from "../components/motion";
+import { IRow } from "../components/irow";
+import { Toggle } from "../components/controls";
 import { Q } from "../components/tooltip";
 import { Avatar, STATUS, hhmm } from "./chainops";
+import { ModelPicker } from "./models";
 
 /** Одна строка про ключи AI: «Groq · запасной Gemini» или «нет ключа». */
 export const aiLine = (ai: AiState | null): string => {
@@ -36,13 +39,19 @@ export function AiPane() {
           {Icon.warn}
           <div>
             <b>Сейчас AI не используется.</b> Включён режим без AI, ключи ниже бот не спрашивает.{" "}
-            <button className="btn" type="button" onClick={() => void actions.patchConfig({ MODE: "ai" })}>
-              Вернуть AI
-            </button>
+            {/* Без ключа режим AI ничего не решит — сначала ключ, потом кнопка. */}
+            {ai.chain.length ? (
+              <button className="btn" type="button" onClick={() => void actions.patchConfig({ MODE: "ai" })}>
+                Вернуть AI
+              </button>
+            ) : (
+              "Добавьте ключ ниже — тогда AI можно будет вернуть."
+            )}
           </div>
         </div>
       )}
       <KeysCard ai={ai} secrets={secrets ?? []} onSaved={() => setNeedRestart(true)} />
+      <OrchestratorCard hasKey={ai.chain.length > 0} />
       {needRestart && (
         <div className="applybar">
           <span>Новые ключи заработают после перезапуска бота</span>
@@ -58,6 +67,33 @@ export function AiPane() {
         </div>
       )}
     </div>
+  );
+}
+
+/** Оркестратор AI: стратегии смотрят первыми, AI спрашивают только о монетах, где есть о чём (bitbot.ai.orchestrator). */
+function OrchestratorCard({ hasKey }: { hasKey: boolean }) {
+  const on = useStore((s) => s.config.AI_ORCHESTRATOR?.value === true);
+  const day = useStore((s) => s.opsStatus?.orchestrator ?? null);
+  const sub = !hasKey
+    ? "заработает, когда добавите ключ AI"
+    : !on
+      ? "AI получает все монеты каждый цикл"
+      : day?.seen
+        ? `сегодня ${day.asked} из ${day.seen} монет${day.skipped ? `, ${day.skipped} ${plural(day.skipped, ["цикл", "цикла", "циклов"])} без запроса` : ""}`
+        : "счёт появится после первого цикла";
+  return (
+    <article className="card">
+      <IRow
+        icon={Icon.orch}
+        title="Оркестратор AI"
+        tip="Экономит лимиты AI. Сначала рынок смотрят стратегии, и к AI уходят только монеты, где хотя бы три разных подхода видят одну сторону. О том же самом он спрашивает не чаще раза в час. Сам сделок не открывает: решает по-прежнему AI."
+        off={!hasKey}
+        tone={on && hasKey ? "ok" : undefined}
+        sub={sub}
+      >
+        <Toggle on={on} disabled={!hasKey && !on} label="Оркестратор AI" onChange={(v) => void actions.patchConfig({ AI_ORCHESTRATOR: v })} />
+      </IRow>
+    </article>
   );
 }
 
@@ -87,23 +123,6 @@ export function KeysCard(props: { ai: AiState; secrets: SecretItem[]; onSaved: (
                 <Avatar id={p.id} name={p.name} />
                 <div className="ai-main">
                   <b>{p.name}</b> <small className="muted">{i === 0 ? "основной" : "запасной"}</small>
-                  {/* Модель — из списка этого провайдера; по умолчанию бот берёт рекомендуемую. */}
-                  {p.models.length > 0 && (
-                    <select
-                      className="sel ai-model"
-                      value={p.model}
-                      aria-label={`Модель ${p.name}`}
-                      onChange={(e) => void actions.putAiChain({ models: { [p.id]: e.target.value } }, `Модель ${p.name}: ${e.target.value}`)}
-                    >
-                      {p.models.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.id}
-                          {m.recommended ? " · рекомендуем" : ""}
-                          {m.free ? " · бесплатно" : ""}
-                        </option>
-                      ))}
-                    </select>
-                  )}
                   <small className="muted">
                     сегодня {p.calls_today} {plural(p.calls_today, ["запрос", "запроса", "запросов"])}
                     {p.tokens_today > 0 && ` · ${fmtN(p.tokens_today, 0)} токенов`}
@@ -113,6 +132,8 @@ export function KeysCard(props: { ai: AiState; secrets: SecretItem[]; onSaved: (
                 <button className="btn" type="button" onClick={() => void actions.deleteSecret(p.id)}>
                   Убрать
                 </button>
+                {/* Модель — из списка этого провайдера; по умолчанию бот берёт рекомендуемую. */}
+                {p.models.length > 0 && <ModelPicker p={p} />}
               </li>
             );
           })}

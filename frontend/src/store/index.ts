@@ -11,6 +11,7 @@ import type {
   BotEvent,
   BotNode,
   BotState,
+  CabPane,
   CycleTrace,
   ConfigValues,
   DailyRow,
@@ -18,11 +19,15 @@ import type {
   JobDone,
   JobId,
   JobsStatus,
+  ModelsStatus,
   JobState,
   ExecutionMetrics,
   Journal,
+  Me,
   Metrics,
   PendingSignal,
+  People,
+  Profile,
   Period,
   Position,
   ProfileInfo,
@@ -56,9 +61,10 @@ export const JOB_TITLE: Record<string, string> = {
   backtest: "бэктест стратегий",
   train: "обучение SAC",
   tune: "тюнинг и обучение SAC",
-  alpha_report: "значимость альфы",
+  alpha_report: "проверка «преимущество или везение»",
   live_divergence: "Live vs бэктест",
   ai_isolation: "проверка AI",
+  forecast_report: "проверка прогнозиста",
 };
 
 export const GUARD_TEXT: Record<string, string> = {
@@ -72,6 +78,15 @@ export const GUARD_TEXT: Record<string, string> = {
 export interface Store {
   ready: boolean;
   needLogin: boolean;
+  /** Почему не пустили из Telegram: показывает экран входа. */
+  loginError: string | null;
+  /** Кто вошёл. Приглашённый (member) вместо приложения видит свой кабинет. */
+  me: Me | null;
+  /** Имя и фото из Telegram; null — ещё не загружены или вход не настроен. */
+  profile: Profile | null;
+  /** Открытый раздел кабинета. */
+  cab: CabPane;
+  people: People | null;
   wsUp: boolean;
   alive: boolean;
   bot: BotState["bot"] | null;
@@ -113,9 +128,11 @@ export interface Store {
   jobs: Partial<Record<JobId, JobState>>;
   /** Занятые группы задач: {sac: "telegram"} — запущено не из приложения, но тоже идёт. */
   jobGroups: Record<string, string>;
-  rollbackAvailable: boolean;
+  /** Профиль, выбранный во вкладке «Обучение»; null — тот, что торгует. */
+  learnProfile: string | null;
+  /** Модели SAC по профилям выбранного рынка: допуск и проверка (отвечает бот). */
+  models: ModelsStatus | null;
   profiles: ProfileInfo[];
-  backupProfile: string | null;
   setupInfo: SetupInfo | null;
   /** Окно справки открыто. */
   helpOpen: boolean;
@@ -149,6 +166,7 @@ export interface Store {
   openNode(node: BotNode): void;
   /** Открыть «Настройки» с панелью этого ключа. */
   openKey(service: string): void;
+  openCabinet(pane?: CabPane): void;
   closeNode(): void;
   openSetup(step: SetupStep | null): void;
   openHelp(open: boolean): void;
@@ -179,10 +197,17 @@ export interface Store {
   loadSetup(): Promise<void>;
   loadJobs(): Promise<void>;
 
+  /** Сессия получена: запомнить и открыть приложение. */
+  enter(token: string): Promise<void>;
+  /** Чей это вход. false — сессии нет. */
+  checkMe(): Promise<boolean>;
+  loadPeople(): Promise<void>;
+  loadProfile(): Promise<void>;
   requestCode(): Promise<boolean>;
   verifyCode(code: string): Promise<boolean>;
   /** Закрыть сессию на сервере и забыть токен на этом устройстве. */
-  logout(): Promise<void>;
+  /** Выйти здесь или (everywhere) на всех своих устройствах. */
+  logout(everywhere?: boolean): Promise<void>;
 }
 
 let feedSeq = 0;
@@ -258,6 +283,11 @@ export const useStore = create<Store>((set, get) => {
   return {
     ready: false,
     needLogin: false,
+    loginError: null,
+    me: null,
+    profile: null,
+    cab: "main",
+    people: null,
     wsUp: false,
     alive: true,
     bot: null,
@@ -291,9 +321,9 @@ export const useStore = create<Store>((set, get) => {
     journal: null,
     jobs: {},
     jobGroups: {},
-    rollbackAvailable: false,
+    learnProfile: null,
+    models: null,
     profiles: [],
-    backupProfile: null,
     market: null,
     setupInfo: null,
     setup: null,
@@ -324,7 +354,7 @@ export const useStore = create<Store>((set, get) => {
           });
           platform.setToken(r.token);
         } catch (e) {
-          get().say(e instanceof ApiError ? e.message : "Не удалось войти через Telegram.");
+          set({ loginError: e instanceof ApiError ? e.message : null });
         }
       }
       // Ссылка лаунчера: обмениваем одноразовый токен на сессию (работает только на этом компьютере).
@@ -342,6 +372,8 @@ export const useStore = create<Store>((set, get) => {
       } catch (e) {
         // На десктопе любая ошибка — на вход: там можно исправить адрес сервера.
         if (e instanceof ApiError && (e.status === 401 || platform.kind === "desktop")) {
+          // Данные бота не отдали, но вход живой — это приглашённый человек.
+          if (e.status === 401 && platform.getToken() && (await get().checkMe())) return;
           if (e.status !== 401) get().say(e.message);
           set({ needLogin: true, ready: true });
           return;
@@ -360,6 +392,8 @@ export const useStore = create<Store>((set, get) => {
         get().loadAi(),
         get().loadSetup(),
         get().loadJobs(),
+        get().loadPeople(),
+        get().loadProfile(),
         api<PendingSignal[]>("GET", EP.signalsPending).then((pending) => set({ pending })),
       ]);
       unsubscribe?.();
@@ -394,6 +428,7 @@ export const useStore = create<Store>((set, get) => {
       get().needPro();
       set({ tab: "bots", node, nodeOpen: true, setup: null });
     },
+    openCabinet: (cab = "main") => set({ tab: "me", cab, setup: null, nodeOpen: false }),
     openKey: (keyJump) => set({ tab: "settings", keyJump, nodeOpen: false, setup: null }),
     closeNode: () => set({ nodeOpen: false }),
     openSetup: (setup) => set({ setup }),
@@ -535,7 +570,7 @@ export const useStore = create<Store>((set, get) => {
           break;
         }
         case "model.approved":
-          feed("edit", "Модель SAC допущена к paper");
+          feed("edit", "Модель SAC допущена к Paper");
           break;
         case "model.rolled_back":
           void get().loadJobs().catch(() => undefined);
@@ -583,7 +618,7 @@ export const useStore = create<Store>((set, get) => {
           const keys: string[] = d.keys ?? [];
           if (keys.includes("STRATEGIES")) void get().loadStrategies().catch(() => undefined);
           if (keys.includes("SYMBOLS")) void get().loadSymbols().catch(() => undefined);
-          if (keys.includes("MARKET_PROFILE") || keys.includes("MODE")) void get().loadState().catch(() => undefined);
+          if (["MARKET_PROFILE", "MODE", "OPS"].some((k) => keys.includes(k))) void get().loadState().catch(() => undefined);
           if (keys.includes("AI_CHAIN") || keys.includes("AI_PROVIDER")) void get().loadAi().catch(() => undefined);
           break;
         }
@@ -606,6 +641,10 @@ export const useStore = create<Store>((set, get) => {
           });
           break;
         }
+        case "people.changed":
+          void get().loadPeople().catch(() => undefined);
+          if (d.state === "ask") platform.haptic("warning");
+          break;
         case "account.mode":
           void get().loadState().catch(() => undefined);
           feed("guard", d.paper ? "Счёт → PAPER" : "Счёт → LIVE: реальные деньги");
@@ -637,6 +676,9 @@ export const useStore = create<Store>((set, get) => {
       const st = await api<JobsStatus>("GET", EP.jobs);
       set((s) => {
         const jobs = { ...s.jobs };
+        for (const [id, done] of Object.entries(st.last ?? {}) as [JobId, JobDone][]) {
+          if (!jobs[id]?.running) jobs[id] = { running: false, info: {}, done };
+        }
         for (const id of ["backtest", "train", "tune"] as const) {
           const info = st.progress[id];
           if (info) jobs[id] = { running: true, info, done: undefined };
@@ -644,9 +686,7 @@ export const useStore = create<Store>((set, get) => {
         return {
           jobs,
           jobGroups: st.running,
-          rollbackAvailable: st.rollback_available,
           profiles: st.profiles ?? [],
-          backupProfile: st.backup_profile ?? null,
         };
       });
     },
@@ -692,19 +732,47 @@ export const useStore = create<Store>((set, get) => {
     requestCode() {
       return get().act(() => api("POST", EP.authDesktopRequest), "Код отправлен вам в Telegram");
     },
-    async logout() {
-      await api("POST", EP.authLogout).catch(() => undefined);
+    async enter(token) {
+      platform.setToken(token);
+      set({ needLogin: false, me: null });
+      await get().boot();
+    },
+    async checkMe() {
+      try {
+        const me = await api<Me>("GET", EP.authMe);
+        if (me.role !== "member") return false;
+        set({ me, ready: true, needLogin: false });
+        if (!get().profile) void get().loadProfile().catch(() => undefined);
+        return true;
+      } catch (e) {
+        // Нет связи — не повод выгонять; сервер отказал — доступ закрыт.
+        if (e instanceof ApiError && e.status === 401) {
+          platform.setToken(null);
+          set({ me: null, needLogin: true, ready: true, loginError: "Доступ закрыт." });
+        }
+        return false;
+      }
+    },
+    async loadPeople() {
+      set({ people: await api<People>("GET", EP.people) });
+    },
+    async loadProfile() {
+      set({ profile: await api<Profile>("GET", EP.authProfile) });
+    },
+    async logout(everywhere = false) {
+      // Не закрылось на сервере — остаёмся: «вышли везде» должно быть правдой.
+      if (everywhere) {
+        if (!(await get().act(() => api("DELETE", EP.authSessions)))) return;
+      } else await api("POST", EP.authLogout).catch(() => undefined);
       unsubscribe?.();
       unsubscribe = null;
       platform.setToken(null);
-      set({ needLogin: true, wsUp: false });
+      set({ needLogin: true, wsUp: false, me: null, profile: null, people: null, tab: "terminal", cab: "main" });
     },
     async verifyCode(code) {
       try {
         const r = await api<{ token: string }>("POST", EP.authDesktopVerify, { code });
-        platform.setToken(r.token);
-        set({ needLogin: false });
-        await get().boot();
+        await get().enter(r.token);
         return true;
       } catch (e) {
         get().say(e instanceof ApiError ? e.message : "Не удалось войти.");

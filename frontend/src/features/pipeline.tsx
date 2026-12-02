@@ -20,8 +20,8 @@ import { TelegramPanel } from "./settings/tgpanel";
 import { PRESET_META, applyPreset, ConfirmCard, RiskCard, StrategiesCard, TrackCard, WhatCard, cfg, levText, presetName, presetOf, profileName } from "./bots";
 import { EmergencyCard } from "./emergency";
 import { RulesCard } from "./rules";
-import { UiSwitchRow } from "./uimode";
-import { HoursCard, SymbolsCard } from "./settings/trading";
+import { CoinPickCard } from "./settings/coinpick";
+import { HoursCard } from "./settings/trading";
 import { ForecastCard, PipeCanvas } from "./pipecanvas";
 import { SignalsCard } from "./signals";
 import { mark } from "./trace";
@@ -55,19 +55,24 @@ function useModeIssues(): Record<string, string> {
   const aiDown = ready?.ai?.reason === "ai_unavailable" || (keyed.length > 0 && keyed.every((s) => !["ok", "unknown", "rate_limit"].includes(s)));
   const sac = model === false ? "модель не обучена" : ready?.dqn?.reason === "sac_not_approved" ? "модель не допущена" : "";
   const aiIssue = noKey ? "нужен ключ AI" : aiDown ? "AI не отвечает" : "";
-  return { local: "", ai: aiIssue, dqn: sac, hybrid: aiIssue || sac };
+  return { local: "", ai: aiIssue, dqn: sac, hybrid: aiIssue };
 }
 
 /** «Кто принимает решение» — одно место для MODE; в «Простом» два понятных варианта. */
 export function ModeSeg({ simple = false, onBlocked }: { simple?: boolean; onBlocked?: (mode: string) => void }) {
   const mode = useStore((s) => cfg<string>(s.config, "MODE", "ai"));
   const setTab = useStore((s) => s.setTab);
+  const openNode = useStore((s) => s.openNode);
   const issues = useModeIssues();
   // Без обученной модели сервер не включит «Нейросеть» — не шлём запрос, а показываем, что сделать.
   const [blocked, setBlocked] = useState<{ v: string; n: number } | null>(null);
   const sacIssue = issues.dqn;
+  // «AI + нейросеть» включается и без готовой модели: пока SAC не доказала точность, там решает AI.
+  // Без ключа AI режим AI ничего не решит — тоже не включаем, а показываем, где добавить ключ.
+  const noKey = issues.ai === "нужен ключ AI";
+  const why = (v: string) => (v === "dqn" ? sacIssue : noKey ? issues.ai : "");
   const pick = (v: string) => {
-    if ((v === "dqn" || v === "hybrid") && sacIssue) {
+    if (v !== "local" && why(v)) {
       setBlocked({ v, n: Date.now() });
       onBlocked?.(v);
       return;
@@ -86,12 +91,19 @@ export function ModeSeg({ simple = false, onBlocked }: { simple?: boolean; onBlo
         <div className="pipe-fix" key={blocked.n} role="alert">
           <WarningCircle weight="fill" />
           <span>
-            «{MODES.find(([m]) => m === blocked.v)?.[1]}» не включится: {sacIssue}.
+            «{MODES.find(([m]) => m === blocked.v)?.[1]}» не включится: {why(blocked.v)}.
           </span>
-          <button type="button" className="pipe-fix-go" onClick={() => setTab("learn")}>
-            <Brain />
-            Обучить модель →
-          </button>
+          {why(blocked.v) === issues.ai ? (
+            <button type="button" className="pipe-fix-go" onClick={() => (setTab("bots"), openNode("ai"))}>
+              <Key />
+              Добавить ключ AI →
+            </button>
+          ) : (
+            <button type="button" className="pipe-fix-go" onClick={() => setTab("learn")}>
+              <Brain />
+              Обучить модель →
+            </button>
+          )}
         </div>
       )}
       {own && <p className="note-soon">Сейчас своё, из «Профи»: {MODES.find(([m]) => m === mode)?.[1] ?? mode}. Выберите вариант выше, чтобы сменить.</p>}
@@ -99,6 +111,8 @@ export function ModeSeg({ simple = false, onBlocked }: { simple?: boolean; onBlo
   );
 }
 
+
+const sacRoleShort = (mode: string, votes: boolean) => (mode === "dqn" ? "решает сама" : mode !== "hybrid" ? "не участвует" : votes ? "вместе с AI" : "наблюдает");
 
 /** Участвует ли узел в решении при этом MODE (как в SignalCombiner): local — без AI и SAC, ai — без SAC, dqn — без AI. */
 export function takesPart(mode: string, node: BotNode): boolean {
@@ -117,7 +131,7 @@ export function formatSetting(d: SettingDef | undefined, v: unknown): string {
   return d.unit ? `${String(v)} ${d.unit}` : String(v);
 }
 
-/** Состояние ключа подключения (Bybit, Telegram и т. д.) — как в Настройки → Подключения. */
+/** Состояние ключа подключения (Bybit, Telegram и т. д.) — как в строке ключа. */
 export function keyState(it?: SecretItem): string {
   if (!it) return "—";
   const last4 = it.fields.find((f) => f.secret && f.last4)?.last4;
@@ -192,7 +206,6 @@ function usePipeline(mode: string): {
   const symbols = useStore((s) => s.symbols);
   const ai = useStore((s) => s.ai);
   const profiles = useStore((s) => s.profiles);
-  const rollback = useStore((s) => s.rollbackAvailable);
   const open = useStore((s) => Object.keys(s.positions).length);
   const secrets = useStore((s) => s.secrets);
   const bybit = secrets?.find((s) => s.service === "bybit");
@@ -215,11 +228,13 @@ function usePipeline(mode: string): {
   const name = (id: string) => ai?.providers.find((p) => p.id === id)?.name ?? id;
   const active = profiles.find((p) => p.active);
   const guardsOff = paper && cfg<boolean>(c, "PAPER_GUARDS_OFF", false);
+  const votes = useStore((s) => Boolean(s.opsStatus?.duel?.votes));
   // Что мешает блоку работать — плашка прямо на схеме, клик открывает его панель.
   const issue = useModeIssues();
   const need: Partial<Record<BotNode, string>> = {
     ai: takesPart(mode, "ai") ? issue.ai || undefined : undefined,
-    sac: takesPart(mode, "sac") ? issue.dqn || undefined : undefined,
+    // В «AI + нейросеть» без готовой модели решает AI: это не поломка.
+    sac: mode === "dqn" ? issue.dqn || undefined : undefined,
     // Ключ Bybit показывает блок «Биржа»; здесь — только то, что мешает самому ордеру в Live.
     order: !paper && (!bybit || bybit.status === "unset" || bybit.status === "bad") ? "Live: нужен рабочий ключ Bybit" : !auto && !paper && tg?.status !== "ok" ? "нужен Telegram для подтверждений" : undefined,
   };
@@ -235,8 +250,8 @@ function usePipeline(mode: string): {
             : "не участвуют"
           : `подсказка для AI · ${strategies.filter((s) => s.enabled).length}`,
     ai: aiLine(ai),
-    sac: mode === "dqn" ? "решает сам" : "вместе с AI",
-    // Главные цифры риска прямо на холсте: пресет, риск на сделку, позиций сразу, плечо.
+    sac: sacRoleShort(mode, votes),
+    // Главные цифры риска прямо на холсте: пресет, размер сделки, позиций сразу, плечо.
     risk: `${presetName(presetOf(c, presets))} · ${show("RISK_PER_TRADE")} · ${cfg(c, "MAX_POSITIONS", 3)} поз. · плечо ${levText(c, spot)}${guardsOff ? " · без защит" : ""}`,
     order: `Bybit ${bybit?.status === "ok" ? "▲" : bybit?.status === "bad" ? "▼" : "·"} ${paper ? "Paper" : "Live"} · ${auto ? "авто" : "с подтверждением"}`,
     track: partial ? `${pct(cfg(c, "PARTIAL_TP_FRACTION", 0.5))} на ${pct(cfg(c, "PARTIAL_TP_TRIGGER", 0.6))} · безубыток` : "без частичной фиксации",
@@ -286,14 +301,16 @@ function usePipeline(mode: string): {
         mode === "dqn"
           ? "Решает сам: обученная нейросеть открывает сделки."
           : mode === "hybrid"
-            ? "Сделка открывается, только когда SAC и AI согласны."
+            ? votes
+              ? "Доказала, что точнее AI: сделка открывается, только когда они согласны."
+              : "Отвечает на те же вопросы, что AI, но пока ни на что не влияет. Голос получит, когда докажет, что точнее AI: счёт — в «Обучении»."
             : "В этом режиме не участвует. Обучить можно заранее — модель пригодится в режимах «Нейросеть» и «AI + нейросеть».",
       fields: [
-        ["Роль", mode === "dqn" ? "решает сам" : mode === "hybrid" ? "вместе с AI" : "не участвует"],
+        ["Роль", mode === "dqn" ? "решает сам" : sacRoleShort(mode, votes)],
         ["Профиль", active?.label ?? "—"],
         ["Таймфрейм профиля", active?.timeframe ?? "—"],
         ["Модель", !active ? "—" : !active.model_exists ? "не обучена" : active.trained_at ? `обучена ${day(active.trained_at)}` : "есть"],
-        ["Резервная копия", rollback ? "есть · откат одной кнопкой" : "нет"],
+        ["Резервная копия", active?.can_rollback ? "есть · откат одной кнопкой" : "нет"],
       ],
     },
     risk: {
@@ -319,7 +336,7 @@ function usePipeline(mode: string): {
       fields: [
         ["Открыто позиций", String(open)],
         ["Частичная фиксация", show("PARTIAL_TP_ENABLED")],
-        ["Когда", partial ? `${show("PARTIAL_TP_TRIGGER")} пути до TP` : "—"],
+        ["Когда", partial ? `${show("PARTIAL_TP_TRIGGER")} пути до цели` : "—"],
         ["Сколько закрыть", partial ? show("PARTIAL_TP_FRACTION") : "—"],
         ["После фиксации", partial ? "стоп в безубыток" : "—"],
         ["Отступ трейлинга", show("TRAILING_STOP_ATR_MULT")],
@@ -335,7 +352,7 @@ function usePipeline(mode: string): {
   const metric: Record<BotNode, Metric> = {
     scan: {
       v: String(nScan),
-      sub: "",
+      sub: `${bot?.profile ? `${profileName(bot.profile)}, ` : ""}${hours ? (HOURS_NAME[hours] ?? `${hours} UTC`) : "24/7"}`,
       coins: plural(nScan, ["монета", "монеты", "монет"]),
       tf: tfText(cfg<string>(c, "TIMEFRAME", "15m")),
       prof: bot?.profile ?? undefined,
@@ -353,12 +370,13 @@ function usePipeline(mode: string): {
     risk: {
       v: `${slots.used}/${slots.max}`,
       u: "слотов",
-      sub: `${show("RISK_PER_TRADE")} · ${levText(c, spot)}`,
+      // Значки ниже — без подписей, поэтому выбранный назван словом.
+      sub: `${presetName(presetOf(c, presets))}: ${show("RISK_PER_TRADE")}, плечо ${levText(c, spot)}`,
     },
     order: {
       v: String(fun?.opened ?? 0),
       u: "за цикл",
-      sub: auto ? "открывает сам" : "с подтверждением",
+      sub: auto ? "открывает сам" : "спрашивает вас",
     },
     track: {
       v: open ? usd(pnl) : "—",
@@ -371,12 +389,12 @@ function usePipeline(mode: string): {
 }
 
 /** Кто решает и какая роль у стратегий — одной фразой под переключателем (как в backend/bitbot/workers/bot.py). */
-const modeNote = (mode: string, fallback: boolean): string =>
+const modeNote = (mode: string, fallback: boolean, votes: boolean): string =>
   mode === "local"
     ? "Решают стратегии: входит самый уверенный сигнал. AI не участвует."
     : mode === "dqn"
       ? `Решает нейросеть SAC.${fallback ? " Без модели — стратегии." : ""}`
-      : `Решает ${mode === "hybrid" ? "пара SAC и AI — нужно согласие обоих" : "AI"}, стратегии — подсказка.${fallback ? " Без AI — стратегии." : ""}`;
+      : `Решает ${mode !== "hybrid" ? "AI" : votes ? "пара SAC и AI — нужно согласие обоих" : "AI, нейросеть пока наблюдает"}, стратегии — подсказка.${fallback ? " Без AI — стратегии." : ""}`;
 
 /** Часы цикла: когда был последний и сколько до следующего; полоска заполняется к следующему циклу. */
 function CycleClock({ at }: { at?: number }) {
@@ -456,9 +474,13 @@ export function Pipeline() {
   for (const n of issues) if (n.id !== "ai" && n.id !== "sac") trouble[n.id] = "bad";
   // Нажали режим, который не включается: дорожка «Нейросеть» вспыхивает, даже если сейчас не участвует.
   const [flash, setFlash] = useState(0);
+  // Какой режим не включился — подсвечиваем дорожку того, чего не хватает (ключ AI или модель).
+  const [flashMode, setFlashMode] = useState("");
+  const aiKeyMissing = useStore((s) => Boolean(s.ai && !s.ai.chain.length));
   // Режим сменился — подсказка про невключённый режим больше не нужна.
   useEffect(() => setFlash(0), [mode]);
   const sacNeed = useModeIssues().dqn;
+  const votes = useStore((s) => Boolean(s.opsStatus?.duel?.votes));
   // Сменили рынок: блоки, которые от него зависят, коротко подсвечиваются и говорят, что поменялось.
   const [chg, setChg] = useState<{ k: number; chips: Partial<Record<BotNode, string>> } | null>(null);
   const switchMarket = (spot: boolean) => {
@@ -664,7 +686,19 @@ export function Pipeline() {
   const lane = (id: "ai" | "sac") => {
     const n = NODES.find((x) => x.id === id)!;
     const on = takesPart(mode, id);
-    const problem = on ? need[id] : id === "sac" && flash ? sacNeed : undefined;
+    // В «AI + нейросеть», пока SAC не доказала точность: отвечает рядом и ни на что не влияет.
+    const watching = id === "sac" && mode === "hybrid" && !votes;
+    const wantsAi = flashMode === "ai" || flashMode === "hybrid";
+    const wantsSac = flashMode === "dqn";
+    const problem = on
+      ? need[id]
+      : !flash
+        ? undefined
+        : id === "sac" && wantsSac
+          ? sacNeed
+          : id === "ai" && wantsAi && aiKeyMissing
+            ? "нужен ключ AI"
+            : undefined;
     const res = on ? cycle?.nodes[id] : undefined;
     const [glyph, cls] = mark(res?.ok);
     // Логотип того, кто ответил последним; если его нет — основного в цепочке. Вся очередь — в подсказке.
@@ -672,13 +706,14 @@ export function Pipeline() {
     const prov = id === "ai" ? last || ai?.chain[0]?.provider || "" : "";
     const logo = prov ? aiLogo(prov, 20) : null;
     const queue = id === "ai" ? (ai?.chain ?? []).map((c) => ai?.providers.find((p) => p.id === c.provider)?.name ?? c.provider).join(" → ") : "";
-    const sub = problem ?? (!on ? "не участвует" : id === "ai" ? aiLine(ai) : mode === "dqn" ? "решает сама" : "вместе с AI");
+    // Кто отвечает, видно по логотипу; названия и очередь — в подсказке.
+    const sub = problem ?? (!on ? "не участвует" : id === "ai" ? "" : sacRoleShort(mode, votes));
     return (
       <button
-        key={`${id}${problem ? `${mode}${id === "sac" ? flash : ""}` : ""}`}
+        key={`${id}${problem ? `${mode}${flash}` : ""}`}
         type="button"
-        className={`ch-lane${on ? " on" : ""}${problem ? " alarm" : ""}${node === id ? " sel" : ""}`}
-        title={queue ? `Очередь провайдеров: ${queue}` : undefined}
+        className={`ch-lane${on ? " on" : ""}${watching ? " watch" : ""}${problem ? " alarm" : ""}${node === id ? " sel" : ""}`}
+        title={queue ? `Очередь провайдеров: ${queue}` : watching ? "Отвечает рядом с AI и копит счёт. Голос получит, когда окажется точнее" : undefined}
         aria-pressed={node === id}
         aria-haspopup="dialog"
         onClick={() => openNode(id)}
@@ -688,7 +723,7 @@ export function Pipeline() {
           <b>
             {id === "ai" ? "AI" : "Нейросеть"}
             {/* «Думает»: три точки, пока дорожка участвует и бот работает; в момент решения — быстрее и ярче. */}
-            {on && !problem && (
+            {on && !problem && !watching && (
               <i className="ch-think" aria-hidden="true">
                 <i />
                 <i />
@@ -696,9 +731,9 @@ export function Pipeline() {
               </i>
             )}
           </b>
-          <small>{sub}</small>
+          {sub && <small>{sub}</small>}
         </span>
-        {res && (
+        {res && !watching && (
           <span className={`ch-mk ${cls}`} title={res.text}>
             {glyph}
           </span>
@@ -709,15 +744,14 @@ export function Pipeline() {
 
   return (
     <section className="view enter" aria-label="Стратегия">
-      <UiSwitchRow />
       <div className="pipe-canvas">
         <div className="pipe-top">
           <div className="pipe-mode">
             <span className="label">
               Кто принимает решение{" "}
-              <Q tip="Стратегии — только индикаторы. AI — языковая модель. Нейросеть — обученная модель SAC. AI + нейросеть — оба должны согласиться. Клик по блоку — его настройки справа. Числа на проводах — сколько монет прошло в последнем цикле; ромб перед «Риском» — порог уверенности." />
+              <Q tip="Стратегии — только индикаторы. AI — языковая модель. Нейросеть — обученная модель SAC. AI + нейросеть — оба должны согласиться, но голос нейросеть получает, только когда докажет, что точнее AI. Клик по блоку — его настройки справа. Числа на проводах — сколько монет прошло в последнем цикле; ромб перед «Риском» — порог уверенности." />
             </span>
-            <ModeSeg onBlocked={() => setFlash(Date.now())} />
+            <ModeSeg onBlocked={(v) => (setFlashMode(v), setFlash(Date.now()))} />
           </div>
           <div className="pipe-mode">
             <span className="label">
@@ -726,7 +760,7 @@ export function Pipeline() {
             <MarketSeg onSwitch={switchMarket} />
           </div>
           <div className="pipe-sub">
-            <p className="pipe-mode-note">{modeNote(mode, fallback)}</p>
+            <p className="pipe-mode-note">{modeNote(mode, fallback, votes)}</p>
             <CycleClock at={cycle?.at} />
           </div>
         </div>
@@ -802,11 +836,9 @@ export function Pipeline() {
         {cur.id === "scan" && (
           <div className="cols">
             <div className="col">
-              <WhatCard />
-            </div>
-            <div className="col">
               <HoursCard />
-              <SymbolsCard />
+              <WhatCard />
+              <CoinPickCard />
             </div>
           </div>
         )}

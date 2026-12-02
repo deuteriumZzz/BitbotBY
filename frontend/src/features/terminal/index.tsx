@@ -49,7 +49,7 @@ function HealthStrip() {
   });
   const secrets = useStore((s) => s.secrets);
   const aiState = useStore((s) => s.ai);
-  const setTab = useStore((s) => s.setTab);
+  const openCabinet = useStore((s) => s.openCabinet);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 5000);
@@ -126,7 +126,7 @@ function HealthStrip() {
           <button
             type="button"
             aria-label={`Подключения: ${links.map(([n, c]) => `${n} ${c === "ok" ? "работает" : "не работает"}`).join(", ")}. Открыть карту`}
-            onClick={() => setTab("settings")}
+            onClick={() => openCabinet("exchange")}
           >
             {links.map(([n, c]) => (
               <span key={n}>
@@ -176,7 +176,8 @@ function Idle() {
   // Нет связи с сервером — об этом уже говорят шапка и строка здоровья.
   const ran = useStore((s) => s.cycleAt !== null || Boolean(s.lastCycle?.at));
   const firstRun = useStore((s) => s.bot?.first_run ?? false);
-  const r = wsUp ? idleReason({ alive, paused, cycle, slots, hours, hourUtc, ran, firstRun }) : null;
+  const hold = useStore((s) => s.bot?.hold);
+  const r = wsUp ? idleReason({ alive, paused, cycle, slots, hours, hourUtc, ran, firstRun, hold }) : null;
   if (!r) return null;
   return (
     <p className={`status-why ${r.tone}`} role="status">
@@ -191,13 +192,6 @@ function Idle() {
     </p>
   );
 }
-
-/** Прокрутка к блоку другой вкладки: ждём, пока вкладка отрисуется (до ~1 с). */
-export const scrollWhenReady = (id: string, tries = 20): void => {
-  const el = document.getElementById(id);
-  if (el) el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
-  else if (tries) setTimeout(() => scrollWhenReady(id, tries - 1), 50);
-};
 
 /** Последний пост доверенного канала за сутки: вход через сколько секунд или почему нет. */
 function TrustedChip() {
@@ -223,7 +217,7 @@ function TrustedChip() {
 
 const PathBar = lazy(() => import("../jobs").then((m) => ({ default: m.PathBar })));
 
-/** Терминал: шапка состояния, радар · график · баланс, внизу панель «Позиции / Журнал сделок». */
+/** Терминал сверху вниз по важности: деньги и что делает бот → позиции и журнал → график и фон рынка → радар поиска. */
 export function Terminal() {
   const simple = useStore((s) => s.ui === "simple");
   const [dock, setDock] = useState<"pos" | "log">("pos");
@@ -231,13 +225,8 @@ export function Terminal() {
     <section className={`view term enter${simple ? " simple" : ""}`} aria-label="Терминал">
       <HealthStrip />
       {simple && <PathBar />}
-      {!simple && <Radar />}
-      <div className="term-side">
-        <Hero />
-        <Feed />
-        {!simple && <MarketPulse />}
-      </div>
-      {!simple && <Chart />}
+      <Hero />
+      <Feed />
       <div className="term-dock">
         <Seg
           className="sm"
@@ -246,11 +235,18 @@ export function Terminal() {
             ["pos", "Позиции"],
             ["log", "Журнал сделок"],
           ]}
-          label="Нижняя панель"
+          label="Позиции или журнал"
           onChange={setDock}
         />
         {dock === "pos" ? <Positions /> : <Journal />}
       </div>
+      {!simple && (
+        <>
+          <Chart />
+          <MarketPulse />
+          <Radar />
+        </>
+      )}
     </section>
   );
 }
@@ -367,7 +363,7 @@ function DailyStop() {
     <p className={`day-stop${off ? " off" : ""}`}>
       <span className="label">
         Дневной стоп{" "}
-        <Q tip="Если капитал за сутки упадёт на этот процент от уровня 00:00 UTC, новых сделок до конца дня не будет. Открытые закроются по своим SL/TP." />
+        <Q tip="Если капитал за сутки упадёт на этот процент от уровня 00:00 UTC, новых сделок до конца дня не будет. Открытые закроются по своим стопам и целям." />
       </span>
       {off ? (
         <span>не действует — защиты портфеля выключены (Paper)</span>

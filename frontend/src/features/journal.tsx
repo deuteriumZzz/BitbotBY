@@ -3,7 +3,7 @@
 import { Coin } from "../components/coin";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { arrow, base, exitReason, fmtN, pct, price, tone, usd } from "../lib/format";
+import { arrow, base, exitReason, fmtN, pct, price, tone, usd, share } from "../lib/format";
 import { bestWindow, inHours } from "../lib/idle";
 import type { JournalTrade, Period, Side } from "../lib/types";
 import { actions } from "../store/actions";
@@ -12,9 +12,6 @@ import { Seg } from "../components/controls";
 import { Skel } from "../components/motion";
 import { Q, hideTip, showTip } from "../components/tooltip";
 import { cfg, stratName } from "./bots";
-import { ReportsCard } from "./reports";
-import { Calendar } from "./terminal/calendar";
-import { ExecutionCard } from "./terminal/metrics";
 import { TraceSteps } from "./trace";
 
 /** Выгрузка показанных сделок: открывается в Excel и Numbers. */
@@ -46,6 +43,8 @@ const RESULTS = [
   ["win", "В плюс"],
   ["loss", "В минус"],
 ] as const;
+/** Сначала последние сделки, дальше — порциями по кнопке. */
+const FIRST = 10;
 const PAGE = 50;
 
 type SideFilter = "all" | Side;
@@ -65,7 +64,39 @@ const winRate = (t: JournalTrade[]): number => (t.length ? t.filter((x) => x.pnl
 const net = (t: JournalTrade[]): number => t.reduce((s, x) => s + x.pnl, 0);
 
 /** part: list — итоги, фильтры и сделки (нижняя панель Терминала); analysis — разборы (Аналитика). */
-export function Journal({ part = "list" }: { part?: "list" | "analysis" }) {
+/** Сделки для «Аналитики»: период общий с показателями наверху, стратегия — по клику в списке. */
+export function useAnalysis() {
+  const journal = useStore((s) => s.journal);
+  const load = useStore((s) => s.loadJournal);
+  const period = useStore((s) => s.period);
+  const setPeriod = useStore((s) => s.setPeriod);
+  const [strategy, setStrategy] = useState("");
+  useEffect(() => {
+    load(period).catch(() => undefined);
+  }, [period, load]);
+  const all = journal?.period === period ? journal.trades : null;
+  const trades = useMemo(() => (all ?? []).filter((t) => !strategy || t.strategy === strategy), [all, strategy]);
+  return { period, setPeriod, strategy, setStrategy, all, trades, capped: (all?.length ?? 0) >= (journal?.limit ?? Infinity) };
+}
+
+export function SumCard({ a }: { a: ReturnType<typeof useAnalysis> }) {
+  return (
+    <article className="card jr-sum">
+      <div className="card-h">
+        <h2>{a.strategy ? `Итог: ${stratName(a.strategy)}` : "Итог"}</h2>
+        {a.strategy && (
+          <button className="btn" type="button" onClick={() => a.setStrategy("")}>
+            Все стратегии
+          </button>
+        )}
+        <Seg className="sm sp" value={a.period} options={PERIODS} onChange={a.setPeriod} label="Период" />
+      </div>
+      {a.all ? <Totals trades={a.trades} capped={a.capped} rate={Boolean(a.strategy)} /> : <Skel rows={1} label="Загружаю сделки" />}
+    </article>
+  );
+}
+
+export function Journal() {
   const journal = useStore((s) => s.journal);
   const load = useStore((s) => s.loadJournal);
   const [period, setPeriod] = useState<Period>(journal?.period ?? "30d");
@@ -93,24 +124,6 @@ export function Journal({ part = "list" }: { part?: "list" | "analysis" }) {
   );
   const names = useMemo(() => [...new Set((all ?? []).map((t) => t.strategy))].sort(), [all]);
 
-  if (part === "analysis") {
-    return (
-      <div className="jr-an">
-        <article className="card jr-sum">
-          <div className="card-h">
-            <h2>Разбор сделок</h2>
-            <Seg className="sm sp" value={period} options={PERIODS} onChange={setPeriod} label="Период" />
-          </div>
-          {all && <Totals trades={trades} capped={all.length >= (journal?.limit ?? Infinity)} />}
-        </article>
-        {all && <ByStrategy trades={trades} pick={setStrategy} picked={strategy} />}
-        {all && <ByHour trades={trades} />}
-        <Calendar />
-        <ExecutionCard />
-        <ReportsCard />
-      </div>
-    );
-  }
   return (
     <section className="jr-list" aria-label="Журнал сделок">
       <div className="cols jr">
@@ -183,24 +196,27 @@ export function Journal({ part = "list" }: { part?: "list" | "analysis" }) {
   );
 }
 
-function Totals({ trades, capped }: { trades: JournalTrade[]; capped: boolean }) {
+/** rate — доля прибыльных; в «Аналитике» она рядом, в показателях. */
+function Totals({ trades, capped, rate = true }: { trades: JournalTrade[]; capped: boolean; rate?: boolean }) {
   const total = net(trades);
   const fees = trades.reduce((s, t) => s + t.fees, 0);
   return (
     <>
       <div className="jr-tot">
         <div>
-          <small>Итог</small>
+          <small>Чистыми</small>
           <b className={`num ${tone(total)}`}>{`${arrow(total)} ${usd(total)}`}</b>
         </div>
         <div>
           <small>Сделок</small>
           <b className="num">{trades.length}</b>
         </div>
-        <div>
-          <small>В плюс</small>
-          <b className="num">{trades.length ? `${fmtN(winRate(trades) * 100, 0)}%` : "—"}</b>
-        </div>
+        {rate && (
+          <div>
+            <small>В плюс</small>
+            <b className="num">{trades.length ? `${fmtN(winRate(trades) * 100, 0)}%` : "—"}</b>
+          </div>
+        )}
         <div>
           <small>Комиссии</small>
           <b className="num">{usd(-fees)}</b>
@@ -211,7 +227,7 @@ function Totals({ trades, capped }: { trades: JournalTrade[]; capped: boolean })
   );
 }
 
-function ByStrategy({ trades, pick, picked }: { trades: JournalTrade[]; pick: (s: string) => void; picked: string }) {
+export function ByStrategy({ trades, pick, picked }: { trades: JournalTrade[]; pick: (s: string) => void; picked: string }) {
   const rows = useMemo(() => {
     const by = new Map<string, JournalTrade[]>();
     for (const t of trades) by.set(t.strategy, [...(by.get(t.strategy) ?? []), t]);
@@ -249,7 +265,7 @@ function ByStrategy({ trades, pick, picked }: { trades: JournalTrade[]; pick: (s
 const hh = (h: number) => `${String(h).padStart(2, "0")}:00`;
 
 /** Результат по часу входа (UTC): где бот зарабатывает и где теряет. Кнопка ставит часы торговли по прибыльному окну. */
-function ByHour({ trades }: { trades: JournalTrade[] }) {
+export function ByHour({ trades }: { trades: JournalTrade[] }) {
   const hours = useStore((s) => cfg<string>(s.config, "TRADING_HOURS", ""));
   const rows = useMemo(() => {
     const r = Array.from({ length: 24 }, () => ({ net: 0, n: 0 }));
@@ -338,7 +354,7 @@ function ByHour({ trades }: { trades: JournalTrade[] }) {
 
 /** Таблица сделок как в обозревателе блоков: строка — сделка, нажатие открывает её чек сбоку. */
 function TradeList({ trades }: { trades: JournalTrade[] }) {
-  const [shown, setShown] = useState(PAGE);
+  const [shown, setShown] = useState(FIRST);
   const [t, setOpen] = useState<JournalTrade | null>(null);
   const closeBtn = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -420,7 +436,7 @@ function TradeList({ trades }: { trades: JournalTrade[] }) {
                 <dt>Объём</dt>
                 <dd className="num">${fmtN(t.entry * t.qty, 0)}</dd>
                 <dt>Уверенность</dt>
-                <dd className="num">{t.confidence.toFixed(2)}</dd>
+                <dd className="num">{share(t.confidence)}</dd>
               </dl>
               <dl className="rc-g">
                 <dt>Результат</dt>

@@ -28,6 +28,11 @@ export function Palette() {
       keys: `${label} вкладка перейти открыть`,
       run: () => st.setTab(tab),
     });
+    const cab = (label: string, id: Parameters<typeof st.openCabinet>[0], keys: string): Cmd => ({
+      label: `Кабинет → ${label}`,
+      keys: `кабинет профиль ${label} ${keys}`,
+      run: () => st.openCabinet(id),
+    });
     const node = (label: string, id: Parameters<typeof st.openNode>[0], keys: string): Cmd => ({
       label: `Стратегия → ${label}`,
       keys: `бот цепочка конвейер ${label} ${keys}`,
@@ -39,6 +44,11 @@ export function Palette() {
       go("Обучение", "learn", "3"),
       go("Аналитика", "stats", "4"),
       go("Настройки", "settings", "5"),
+      cab("Обзор", "main", "счёт баланс paper live простой профи вид выйти"),
+      cab("Биржа", "exchange", "bybit ключ перезапуск вывод"),
+      cab("Безопасность", "safety", "pin устройства вход выйти везде"),
+      cab("Уведомления", "alerts", "telegram тихие часы"),
+      cab("Люди", "people", "пригласить доступ"),
       node("Сканер", "scan", "что торговать профиль рынок спот фьючерсы сезон chronos"),
       node("Стратегии", "strat", "запасной путь закрепить"),
       node("AI", "ai", "ai провайдеры цепочка ключ groq gemini"),
@@ -49,7 +59,7 @@ export function Palette() {
       { label: "Справка", hint: "?", keys: "справка помощь подсказки", run: () => st.openHelp(true) },
       { label: "Уведомления", hint: "N", keys: "уведомления события колокольчик", run: () => st.openNotif(true) },
       paused
-        ? { label: "Возобновить бота", keys: "возобновить продолжить запустить старт бот", run: () => void actions.resume() }
+        ? { label: "Запустить бота", keys: "возобновить продолжить запустить старт бот", run: () => void actions.resume() }
         : { label: "Поставить бота на паузу", keys: "пауза остановить стоп бот", run: () => void actions.pause() },
     ];
   }, [paused]);

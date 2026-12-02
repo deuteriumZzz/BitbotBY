@@ -2,7 +2,7 @@
 // Своих правил нет: бот выполняет только эти, поэтому и показываем только их.
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Bell, CalendarX, ChartLineDown, Hourglass, Lightning, Newspaper, Scales, ShieldWarning, Stack, TrendDown } from "@phosphor-icons/react";
+import { Barbell, Bell, CalendarX, ChartLineDown, Hourglass, Lightning, MoonStars, Newspaper, Scales, ShieldWarning, Stack, TrendDown, Waves } from "@phosphor-icons/react";
 
 import type { ConfigValues, SettingDef } from "../lib/types";
 import { actions } from "../store/actions";
@@ -52,7 +52,7 @@ export const RULES: Rule[] = [
     ifm: "Убыток за сутки (UTC)",
     chip: "Дневной убыток",
     cmp: "≥",
-    then: () => "новые входы закрыты до 00:00 UTC или пока баланс не восстановится; открытые позиции живут по своим SL/TP",
+    then: () => "новые входы закрыты до 00:00 UTC или пока баланс не восстановится; открытые позиции живут по своим стопам и целям",
     paperNotify: true,
     guardsOff: true,
   },
@@ -119,13 +119,26 @@ export const RULES: Rule[] = [
   },
   {
     id: "exposure",
-    icon: <Stack />,
+    icon: <Barbell />,
     short: "новые не открывать",
     cat: "Позиция",
     key: "MAX_PORTFOLIO_EXPOSURE",
     ifm: "Нагрузка портфеля",
     cmp: ">",
     then: () => "новые не открывать",
+    guardsOff: true,
+    zeroOff: true,
+  },
+  {
+    id: "stress",
+    icon: <Waves />,
+    short: "сделку не открывать",
+    cat: "Позиция",
+    key: "STRESS_LIMIT",
+    ifm: "Убыток всего счёта, если BTC резко сдвинется на 20%",
+    chip: "Обвал рынка",
+    cmp: ">",
+    then: () => "не открывать сделку, которая увеличит такой убыток",
     guardsOff: true,
     zeroOff: true,
   },
@@ -160,7 +173,7 @@ export const RULES: Rule[] = [
     short: "не входить",
     cat: "Рынок",
     on: "MACRO_BLACKOUT_ENABLED",
-    ifm: "До или после FOMC, CPI, NFP",
+    ifm: "Рядом с решением ФРС, инфляцией или занятостью в США",
     chip: "Макро-новости",
     cmp: "<",
     fixed: "30 мин",
@@ -205,7 +218,7 @@ export const GUARDS_OFF = [
 export const GUARDS_KEPT = [
   "Стоп-лосс и тейк-профит на бирже",
   "Проверка ликвидности (спред и объём)",
-  "Риск на сделку, лимит позиций, масштабирование при просадке",
+  "Размер сделки, лимит позиций, масштабирование при просадке",
   "Живой режим: переключатель в нём не действует вообще",
 ];
 
@@ -319,7 +332,7 @@ export function BotRules() {
   const d = schema.find((x) => x.key === "SILENT_DEATH_HOURS");
   if (!d) return null;
   return (
-    <IRow icon={<Hourglass />} title="Нет сделок дольше" sub="тревога в Telegram">
+    <IRow icon={<MoonStars />} title="Нет сделок дольше" sub="тревога в Telegram">
       <Threshold d={d} value={c[d.key]?.value} />
     </IRow>
   );

@@ -2,23 +2,25 @@
 
 import { AccountBadge } from "./features/settings/connections";
 import { Coin } from "./components/coin";
-import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { Pause, Play } from "@phosphor-icons/react";
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { isMock } from "./lib/api";
-import { base, fmtN, plainReason, plural, price, usd } from "./lib/format";
+import { base, fmtN, plainReason, plural, price, usd, share } from "./lib/format";
 import * as platform from "./lib/platform";
 import type { Tab } from "./lib/types";
 import { stratName } from "./features/bots";
-import { UiSwitch } from "./features/uimode";
+import { Avatar, Cabinet, GuestCabinet, useWho } from "./features/cabinet";
 import { HelpButton, HelpSheet } from "./features/help";
 import { NotifButton, NotifSheet } from "./features/notifications";
 import { Palette } from "./features/palette";
 import { Settings } from "./features/settings";
+import { Login } from "./features/signin";
 import { Setup } from "./features/setup";
 import { Terminal } from "./features/terminal";
 import { GUARD_TEXT, useStore, type Ui } from "./store";
 import { actions } from "./store/actions";
-import { Toggle } from "./components/controls";
+import { useArm } from "./components/controls";
 import { Icon } from "./components/icon";
 import { Skel } from "./components/motion";
 import { TipLayer, hideTip } from "./components/tooltip";
@@ -32,6 +34,7 @@ const BotSimple = lazy(() => import("./features/simple").then((m) => ({ default:
 export function App() {
   const ready = useStore((s) => s.ready);
   const needLogin = useStore((s) => s.needLogin);
+  const guest = useStore((s) => s.me?.role === "member");
   const tab = useStore((s) => s.tab);
   const ui = useStore((s) => s.ui);
   const setup = useStore((s) => s.setup);
@@ -40,7 +43,8 @@ export function App() {
   const prevTab = useRef(tab);
   const dir = useRef<"fwd" | "back">("fwd");
   if (prevTab.current !== tab) {
-    const at = (t: Tab) => TABS.findIndex(([id]) => id === t);
+    // Кабинет стоит в меню ниже всех вкладок.
+    const at = (t: Tab) => (t === "me" ? TABS.length : TABS.findIndex(([id]) => id === t));
     dir.current = at(tab) > at(prevTab.current) ? "fwd" : "back";
     prevTab.current = tab;
   }
@@ -86,7 +90,7 @@ export function App() {
       const t = e.target as HTMLElement | null;
       if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
       const st = useStore.getState();
-      if (!st.ready || st.needLogin || st.helpOpen || st.notifOpen) return;
+      if (!st.ready || st.needLogin || st.me?.role === "member" || st.helpOpen || st.notifOpen) return;
       const n = Number(e.key);
       const tabs = tabsFor(st.ui);
       if (n >= 1 && n <= tabs.length) st.setTab(tabs[n - 1][0]);
@@ -144,7 +148,14 @@ export function App() {
   }, [ready]);
 
   if (!ready) return <div className="boot">Подключаюсь к боту…</div>;
-  if (needLogin) return <Login />;
+  if (needLogin || guest)
+    return (
+      <>
+        {needLogin ? <Login /> : <GuestCabinet />}
+        <Toast />
+        <TipLayer />
+      </>
+    );
   return (
     <div className={`app${flash ? " flash" : ""}`} onAnimationEnd={(e) => e.target === e.currentTarget && setFlash(0)}>
       <TopBar onPanic={() => setFlash(Date.now())} />
@@ -159,6 +170,7 @@ export function App() {
             {tab === "learn" && <Learn />}
             {tab === "stats" && <Stats />}
             {tab === "settings" && <Settings />}
+            {tab === "me" && <Cabinet />}
           </Suspense>
         )}
       </main>
@@ -183,20 +195,39 @@ export function App() {
 
 // ── Верхняя панель ────────────────────────────────────────────────────────────
 
-// Шапка — только управление: переключатель, счёт, «Стоп». Состояние цикла — в карточке статуса на «Обзоре»,
-// пауза видна на переключателе, защиты и потеря связи — в баннерах под шапкой.
-function TopBar({ onPanic }: { onPanic: () => void }) {
-  const bot = useStore((s) => s.bot);
+/** Запуск и пауза бота: внизу меню на широком экране, в шапке на узком.
+ *  Пауза — сразу; запуск на настоящие деньги — вторым нажатием. */
+function BotSwitch({ className }: { className: string }) {
+  const paused = useStore((s) => s.bot?.paused ?? false);
   const alive = useStore((s) => s.alive);
+  const live = useStore((s) => s.bot?.paper === false);
   const [busy, setBusy] = useState(false);
-  const paused = bot?.paused ?? false;
-
+  const [armed, arm] = useArm();
   const toggle = async (on: boolean) => {
+    if (on && live && !arm()) return;
+    platform.haptic("tap");
     setBusy(true);
     if (await (on ? actions.resume() : actions.pause())) await useStore.getState().loadState().catch(() => undefined);
     setBusy(false);
   };
+  return (
+    <button
+      type="button"
+      className={`run ${paused ? "go" : "on"} ${className}`}
+      disabled={busy || !alive}
+      title={paused ? "Бот не открывает новых сделок. Нажмите, чтобы начал" : "Бот торгует. Пауза остановит новые сделки, открытые он доведёт до конца"}
+      onClick={() => void toggle(paused)}
+    >
+      {paused ? <Play weight="fill" aria-hidden="true" /> : <Pause weight="fill" aria-hidden="true" />}
+      {busy ? "Секунду…" : armed ? "Точно? Это Live" : paused ? "Запустить" : "Пауза"}
+    </button>
+  );
+}
 
+// Шапка — то, что должно быть видно всегда: счёт, уведомления, «Стоп». Состояние цикла — в карточке статуса на
+// «Обзоре», защиты и потеря связи — в баннерах под шапкой.
+function TopBar({ onPanic }: { onPanic: () => void }) {
+  const alive = useStore((s) => s.alive);
   return (
     <header className="topbar">
       <div className="brand">
@@ -208,13 +239,13 @@ function TopBar({ onPanic }: { onPanic: () => void }) {
       </button>
       <AccountBadge />
       {isMock && <span className="demo">демо</span>}
-      <UiSwitch />
       <NotifButton />
       <HelpButton />
+      <button type="button" className="top-me" aria-label="Кабинет" onClick={() => useStore.getState().openCabinet()}>
+        <Avatar size={36} />
+      </button>
       <span className="break" />
-      <Toggle className="master" on={!paused} onChange={(on) => void toggle(on)} label="Бот" disabled={busy || !alive}>
-        <span>{paused ? "На паузе" : "Работает"}</span>
-      </Toggle>
+      <BotSwitch className="master" />
       <PanicButton onFire={onPanic} disabled={!alive} />
     </header>
   );
@@ -260,7 +291,7 @@ function PanicButton({ onFire, disabled }: { onFire: () => void; disabled: boole
     timer.current = undefined;
     setHolding(false);
     cover.current = setTimeout(() => setOpen(false), 5000);
-    if (Date.now() - t0.current < 600) say("Удерживайте PANIC 1 секунду, чтобы закрыть всё");
+    if (Date.now() - t0.current < 600) say("Удерживайте «Стоп» 1 секунду, чтобы закрыть всё");
   };
   return (
     <button
@@ -271,7 +302,7 @@ function PanicButton({ onFire, disabled }: { onFire: () => void; disabled: boole
       title={
         open || !covered
           ? "Удерживайте 1 секунду: закрыть все позиции по рынку и поставить бота на паузу"
-          : "PANIC под крышкой: нажмите, чтобы поднять, затем удерживайте 1 секунду"
+          : "Кнопка под крышкой: нажмите, чтобы поднять, затем удерживайте 1 секунду"
       }
       onPointerDown={(e) => {
         e.preventDefault();
@@ -358,12 +389,18 @@ function Nav() {
   const ui = useStore((s) => s.ui);
   const setTab = useStore((s) => s.setTab);
   const pending = useStore((s) => s.pending.length);
+  const paused = useStore((s) => s.bot?.paused ?? false);
+  const alive = useStore((s) => s.alive);
+  const asking = useStore((s) => Boolean(s.people?.people.some((p) => p.state === "waiting")));
+  const who = useWho();
   const nav = useRef<HTMLElement>(null);
   const [ind, setInd] = useState<React.CSSProperties>({});
   useLayoutEffect(() => {
     const move = () => {
       const b = nav.current?.querySelector<HTMLElement>('button[aria-current="page"]');
-      if (b) setInd({ width: b.offsetWidth, height: b.offsetHeight, transform: `translate(${b.offsetLeft}px,${b.offsetTop}px)` });
+      // Открыт кабинет, а на узком экране его в меню нет — подсвечивать нечего.
+      if (!b?.offsetWidth) setInd({ opacity: 0 });
+      else setInd({ width: b.offsetWidth, height: b.offsetHeight, transform: `translate(${b.offsetLeft}px,${b.offsetTop}px)` });
     };
     move();
     const ro = new ResizeObserver(move);
@@ -397,6 +434,20 @@ function Nav() {
           {label}
         </button>
       ))}
+      <div className="nav-bot">
+        <span role="status">
+          <i className={`dot ${!alive ? "bad" : paused ? "warn" : "ok"}`} />
+          {!alive ? "Бот не отвечает" : paused ? "Бот не торгует" : "Бот торгует"}
+        </span>
+        <BotSwitch className="wide" />
+      </div>
+      <button type="button" className={`nav-me${asking && tab !== "me" ? " ping" : ""}`} aria-current={tab === "me" ? "page" : undefined} onClick={() => useStore.getState().openCabinet()}>
+        <Avatar size={34} />
+        <span>
+          <b>{who.name}</b>
+          <small>{who.role}</small>
+        </span>
+      </button>
     </nav>
   );
 }
@@ -464,7 +515,7 @@ function SignalSheet() {
         </span>
       </h3>
       <p className="sub">
-        Вход {price(sig.entry)} · SL {price(sig.stop_loss)} · TP {price(sig.take_profit)} · уверенность {sig.confidence.toFixed(2)}
+        Вход {price(sig.entry)} · стоп {price(sig.stop_loss)} · цель {price(sig.take_profit)} · уверенность {share(sig.confidence)}
       </p>
       <dl>
         <dt>Стратегия</dt>
@@ -553,72 +604,6 @@ function Toast() {
         </button>
       )}
       {show && <i className="toast-bar" key={toast?.id} style={{ animationDuration: `${total}ms` }} />}
-    </div>
-  );
-}
-
-// ── Вход: код из Telegram (десктоп и браузер) ─────────────────────────────────
-
-function Login() {
-  const requestCode = useStore((s) => s.requestCode);
-  const verifyCode = useStore((s) => s.verifyCode);
-  const [server, setServer] = useState(platform.apiBase());
-  const [sent, setSent] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const desktop = platform.kind === "desktop";
-  const miniapp = platform.kind === "miniapp";
-
-  const request = async (e: FormEvent) => {
-    e.preventDefault();
-    if (desktop) platform.setApiBase(server.trim());
-    setBusy(true);
-    setSent(await requestCode());
-    setBusy(false);
-  };
-  const verify = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const code = String(new FormData(e.currentTarget).get("code") ?? "").replace(/\D/g, "");
-    setBusy(true);
-    await verifyCode(code);
-    setBusy(false);
-  };
-
-  return (
-    <div className="login">
-      <div className="card">
-        <h1>
-          {Icon.logo}
-          BitbotBY
-        </h1>
-        {miniapp ? (
-          <p>Не удалось войти через Telegram. Закройте приложение и откройте его заново из своего бота.</p>
-        ) : !sent ? (
-          <form onSubmit={request} style={{ display: "contents" }}>
-            <p>Управлять ботом может только владелец. Мы пришлём 6-значный код в ваш Telegram-бот.</p>
-            {desktop && (
-              <label className="kf">
-                <span style={{ fontSize: 12, color: "var(--ink-2)" }}>Адрес сервера бота</span>
-                <input className="inp" value={server} onChange={(e) => setServer(e.target.value)} placeholder="https://мой-сервер:8080" required />
-              </label>
-            )}
-            <button className="btn primary" type="submit" disabled={busy}>
-              Получить код в Telegram
-            </button>
-          </form>
-        ) : (
-          <form onSubmit={verify} style={{ display: "contents" }}>
-            <p>Код отправлен в Telegram. Он действует 5 минут.</p>
-            <input className="inp code" name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} autoFocus aria-label="Код из Telegram" />
-            <button className="btn primary" type="submit" disabled={busy}>
-              Войти
-            </button>
-            <button className="btn" type="button" disabled={busy} onClick={() => setSent(false)}>
-              Отправить код ещё раз
-            </button>
-          </form>
-        )}
-      </div>
-      <Toast />
     </div>
   );
 }

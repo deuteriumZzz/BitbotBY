@@ -8,21 +8,24 @@ const base: OpsStatus = {
 };
 
 describe("opsSummary", () => {
+  const get = (o: Partial<OpsStatus>, ai: boolean, key: string) => opsSummary({ ...base, ...o }, ai).lines.find((l) => l.key === key)!;
   it("показывает только известные флаги", () => {
-    const v = opsSummary(base);
-    expect(v.flags.map((f) => [f.key, f.on])).toEqual([["WS_SHADOW_ENABLED", true], ["AI_SANITIZE_PROMPT", false]]);
-    expect(v.ws).toBeNull();
+    expect(opsSummary(base, true).lines.map((l) => [l.key, l.state])).toEqual([["WS_SHADOW_ENABLED", "watch"], ["AI_SANITIZE_PROMPT", "off"]]);
+  });
+  it("«работает» про AI — только когда AI есть", () => {
+    const flags = { AI_STRICT_VALIDATION: true, DATA_QUALITY_GATE: true };
+    expect(get({ flags }, false, "AI_STRICT_VALIDATION").text).toBe("ждёт AI");
+    expect(get({ flags }, true, "AI_STRICT_VALIDATION").text).toBe("работает");
+    expect(get({ flags }, false, "DATA_QUALITY_GATE").text).toBe("работает");
   });
   it("тревога при молчащих потоках и ошибке копии", () => {
-    const v = opsSummary({ ...base, ws: { streams: 4, silent: ["a"], reconnects: 0, lag_p99_ms: null, gaps: 0 }, backup: { ok: false, at: "", path: null, error: "диск" } });
-    expect(v.ws).toBe("молчат 1 из 4 потоков");
-    expect(v.wsAlarm && v.backupAlarm).toBe(true);
-    expect(v.backup).toBe("копия не создана: диск");
+    const o = { flags: { WS_SHADOW_ENABLED: true, DB_BACKUP_ENABLED: true }, ws: { streams: 4, silent: ["a"], reconnects: 0, lag_p99_ms: null, gaps: 0 }, backup: { ok: false, at: "", path: null, error: "диск" } };
+    expect(get(o, true, "WS_SHADOW_ENABLED")).toMatchObject({ alarm: true, sub: "молчат 1 из 4 потоков" });
+    expect(get(o, true, "DB_BACKUP_ENABLED")).toMatchObject({ alarm: true, sub: "копия не создана: диск" });
   });
-  it("норма WS и копия", () => {
-    const v = opsSummary({ ...base, ws: { streams: 4, silent: [], reconnects: 1, lag_p99_ms: 120.4, gaps: 0 }, backup: { ok: true, at: "2026-11-24T03:00:00+00:00", path: "x", error: null } });
-    expect(v.ws).toContain("p99 задержки 120 мс");
-    expect(v.backup).toBe("последняя копия 2026-11-24 03:00 UTC");
+  it("норма потока", () => {
+    const o = { ws: { streams: 4, silent: [], reconnects: 1, lag_p99_ms: 120.4, gaps: 0 } };
+    expect(get(o, true, "WS_SHADOW_ENABLED")).toMatchObject({ alarm: false, sub: "4 потока в норме, задержка до 120 мс" });
   });
 });
 

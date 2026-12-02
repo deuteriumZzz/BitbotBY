@@ -1,21 +1,27 @@
 // Фоновые задачи бота: бэктест, обучение и тюнинг SAC,
 // откат модели, отчёты. Бот продолжает торговать, пока задача идёт.
 
-import { ArrowCounterClockwise, Brain, ChartBar, ClockCounterClockwise, CurrencyBtc, Fire, GitDiff, MagnifyingGlass, Rocket, Sigma, Sparkle, TreeStructure } from "@phosphor-icons/react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ArrowCounterClockwise, ArrowDown, ArrowsClockwise, ArrowsDownUp, ArrowUp, Brain, CaretRight, ChartBar, ChartLine, CircleDashed, ClockCounterClockwise, Coins, CurrencyBtc, Equals, Fire, GearSix, GitDiff, HourglassMedium, Lightning, ListNumbers, MagnifyingGlass, Percent, Play, Rocket, SealCheck, Sigma, SlidersHorizontal, Sparkle, Target, Timer, TrendDown, Warning, Wrench } from "@phosphor-icons/react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { base, fmtN, pct, plural } from "../lib/format";
+import { base, fmtN, pct, plural, share } from "../lib/format";
 import { api, command } from "../lib/api";
 import { EP } from "../api/endpoints";
-import type { JobDone, JobId, JobState, MetaStatus, ModelInfo, ModelsStatus, ProfileInfo } from "../lib/types";
+import type { JobDone, JobId, JobState, MetaStatus, ModelInfo, ModelsStatus, OpsStatus, ProfileInfo, SacMetrics } from "../lib/types";
 import { actions } from "../store/actions";
 import { useStore } from "../store";
+import { Seg, Toggle } from "../components/controls";
+import { IRow, Tiles } from "../components/irow";
+import { More } from "../components/more";
 import { Q } from "../components/tooltip";
 import { HonestyCard } from "./ai";
-import { OpsCard, stratName } from "./bots";
+import { cfg, profileName, stratName } from "./bots";
+import { ParamInput } from "./params";
+import { AiLogCard, DiagnoseCard } from "./diagnose";
 import { ReportsCard } from "./reports";
-import { Journal } from "./journal";
-import { MetricsCard } from "./terminal/metrics";
+import { ByHour, ByStrategy, SumCard, useAnalysis } from "./journal";
+import { Calendar } from "./terminal/calendar";
+import { ExecutionCard, MetricsCard } from "./terminal/metrics";
 
 interface JobDef {
   id: JobId;
@@ -33,30 +39,30 @@ const JOBS: JobDef[] = [
     id: "backtest",
     group: "backtest",
     title: "Бэктест стратегий",
-    what: "Прогоняет все стратегии по истории свечей и показывает, как они работали. В торговле ничего не меняет.",
-    warn: "Займёт несколько минут и загрузит процессор сервера. Загрузит свечи с биржи и заменит прежние результаты бэктеста.",
+    what: "Прогоняет все стратегии по истории монет профиля, открытого на этой странице, и показывает, как они работали. Таймфрейм и стопы берёт из профиля, рынок — тот, что выбран в «Стратегии». Период и число монет — в шестерёнке справа. Настройки бота не меняет.",
+    warn: "Прежние результаты заменятся. Бот продолжит торговать.",
     button: "Запустить бэктест",
   },
   {
     id: "train",
     group: "sac",
     title: "Обучение SAC",
-    what: "Переобучает нейросеть SAC на свежих данных профиля монет.",
-    warn: "Около 60 минут на процессоре. Новая модель заменит текущую; прежняя сохранится, и её можно вернуть кнопкой «Откатить модель».",
-    button: "Обучить (≈1 ч)",
+    what: "Учит нейросеть SAC на свежих свечах профиля и проверяет на четырёх отрезках, которых она не видела.",
+    warn: "Новая модель заменит текущую и будет ждать вашего допуска; прежнюю можно вернуть кнопкой «Откатить». Процессор будет загружен, бот продолжит торговать.",
+    button: "Обучить",
   },
   {
     id: "tune",
     group: "sac",
     title: "Тюнинг и обучение SAC",
-    what: "Optuna перебирает 30 вариантов параметров нейросети, затем обучает модель с лучшими. Рекомендуется раз в 1–2 месяца.",
-    warn: "Около 3 часов на процессоре, два этапа. По итогу модель заменится новой, прежнюю можно будет откатить.",
-    button: "С подбором параметров (≈3 ч)",
+    what: "Перебирает 30 вариантов параметров на первой половине истории, затем обучает модель с лучшими. Вторая половина остаётся нетронутой — для честной проверки. Достаточно раз в пару месяцев.",
+    warn: "Займёт несколько часов, два этапа: подбор параметров и обучение. Модель заменится новой, прежнюю можно будет вернуть.",
+    button: "Подобрать",
   },
   {
     id: "alpha_report",
     group: "alpha_report",
-    title: "Значимость альфы",
+    title: "Преимущество или везение",
     what: "Проверяет на ваших закрытых Paper-сделках, есть ли у стратегий настоящее преимущество (bootstrap Sharpe, Wilcoxon, поправка Bonferroni).",
     warn: "Несколько секунд, ничего не меняет и ничего не тратит.",
     button: "Проверить",
@@ -77,6 +83,14 @@ const JOBS: JobDef[] = [
     warn: "Делает около 150 реальных запросов к AI-провайдеру и тратит его дневной лимит. Несколько минут.",
     button: "Проверить AI",
   },
+  {
+    id: "forecast_report",
+    group: "forecast_report",
+    title: "Угадывает ли прогнозист",
+    what: "Сравнивает выбранный прогноз цены (Chronos или TimesFM) с догадкой «цена не изменится» на монетах профиля, который сейчас торгует. Если прогноз не лучше, его можно выключить: Стратегия → Решение → значок прогноза.",
+    warn: "Около 5 минут, процессор будет загружен. Ничего не меняет и ничего не тратит.",
+    button: "Проверить прогнозиста",
+  },
 ];
 
 const num = (v: unknown): number | undefined =>
@@ -84,176 +98,203 @@ const num = (v: unknown): number | undefined =>
 
 /** Одна строка про ход: «34% · осталось ~12 мин · BTC · Свинг». */
 function progressText(id: JobId, info: Record<string, unknown>): string {
-  const pct = num(info.pct);
-  const parts = [pct !== undefined ? `${Math.round(pct)}%` : "запускаю…"];
+  const ready = num(info.pct);
+  const parts = [ready !== undefined ? `${Math.round(ready)}%` : "запускаю…"];
   const eta = num(info.eta_min);
   if (eta !== undefined) parts.push(`осталось ~${Math.round(eta)} мин`);
   if (id === "backtest" && typeof info.strategy === "string")
     parts.push(
-      `${base(String(info.symbol ?? ""))} · ${stratName(info.strategy)}`,
+      ...(info.profile ? [profileName(String(info.profile))] : []),
+      ...(info.symbol ? [`${base(String(info.symbol))} · ${stratName(info.strategy)}`] : []),
     );
   if (id === "tune" && info.stage === "train")
     parts.push("этап 2 из 2: обучение");
   else if (id === "tune" && num(info.trial) !== undefined)
     parts.push(`попытка ${info.trial}/${info.total ?? "?"}`);
-  if (id === "train" && num(info.step) !== undefined)
-    parts.push(
-      `шаг ${fmtN(Number(info.step), 0)}/${fmtN(Number(info.total ?? 0), 0)}`,
-    );
-  const pnl = num(info.best_pnl);
-  if (id === "tune" && pnl !== undefined)
-    parts.push(`лучший PnL $${fmtN(pnl, 0)}`);
+  if (id === "train" && num(info.fold) !== undefined) parts.push(`отрезок ${info.fold} из ${info.folds}`);
   return parts.join(" · ");
+}
+
+/** Почему проверка не нашла преимущества — словами. */
+const WHY: Record<string, string> = {
+  folds: "мало отрезков для проверки",
+  fold_share: "обыграла рынок не на большинстве отрезков",
+  ci_low_excess: "перевес не отличить от случайности",
+  max_drawdown: "слишком глубокая просадка",
+};
+const whyNot = (m: SacMetrics) => (m.reasons ?? []).map((r) => WHY[r] ?? r).join(", ");
+
+const isWeak = (m: SacMetrics) => Boolean(m.worse) || m.passed === false;
+
+/** Стала ли новая модель лучше прежней: обе проверены на одних и тех же данных. Меньше 0.5 п.п. — не разница. */
+function trend(now?: number | null, prev?: number | null): { cls: "up" | "down" | "same"; word: string; icon: JSX.Element } | null {
+  if (now == null || prev == null) return null;
+  const d = now - prev;
+  if (Math.abs(d) < 0.5) return { cls: "same", word: "как прежняя", icon: <Equals weight="bold" /> };
+  return d > 0 ? { cls: "up", word: "лучше прежней", icon: <ArrowUp weight="bold" /> } : { cls: "down", word: "хуже прежней", icon: <ArrowDown weight="bold" /> };
+}
+
+function Trend({ m, icon = false }: { m: SacMetrics; icon?: boolean }) {
+  const t = trend(m.cmp_pct, m.prev_pct);
+  if (!t) return null;
+  return (
+    <span className={`trend ${t.cls}${icon ? " ico" : ""}`} role={icon ? "img" : undefined} aria-label={icon ? t.word : undefined} title={`${icon ? `${t.word}: п` : "П"}режняя модель ${pct(m.prev_pct!)}, новая ${pct(m.cmp_pct!)} — на одних и тех же днях и монетах`}>
+      {t.icon}
+      {!icon && t.word}
+    </span>
+  );
+}
+
+/** Что с моделью профиля — значком на карточке. */
+function modelState(p: ProfileInfo, m?: ModelInfo): { cls: string; text: string; icon: JSX.Element } {
+  if (!(m ? m.exists : p.model_exists)) return { cls: "none", text: "не обучена", icon: <CircleDashed weight="bold" /> };
+  if (!m) return { cls: "none", text: "обучена", icon: <Brain weight="bold" /> };
+  if (APPROVED.has(m.stage)) return { cls: "ok", text: "допущена", icon: <SealCheck weight="fill" /> };
+  if (isWeak(m.metrics)) return { cls: "bad", text: "без преимущества", icon: <TrendDown weight="bold" /> };
+  return { cls: "wait", text: "ждёт допуска", icon: <HourglassMedium weight="fill" /> };
 }
 
 function resultText(id: JobId, d: JobDone): string {
   if (!d.ok) return `Не получилось: ${d.error ?? "ошибка бота"}.`;
+  if (id === "backtest" && d.significant != null) {
+    const where = [profileName(d.profile ?? ""), d.market === "spot" ? "спот" : "фьючерсы", `${d.coins} ${plural(d.coins ?? 0, ["монета", "монеты", "монет"])}`, `${d.months} мес`].join(", ");
+    if (!d.enough) return `${where}: ни у одной стратегии не набралось 100 сделок, судить рано: возьмите период длиннее или больше монет.`;
+    const best = d.best ? ` Лучшая по Sharpe — ${stratName(d.best.strategy)} (${d.best.sharpe}, сделок ${d.best.trades}).` : "";
+    return d.significant
+      ? `${where}: преимущество на истории показали ${d.significant} из ${d.n}, с поправкой на перебор.${best} Проверьте их на другом периоде, прежде чем верить.`
+      : `${where}: устойчивого преимущества нет ни у одной из ${d.n} стратегий.${best}`;
+  }
   if (id === "backtest")
     return `Готово: ${d.n} стратегий${d.best ? `. Лучший Sharpe — ${stratName(d.best.strategy)} (${d.best.sharpe}, сделок ${d.best.trades})` : ""}. Sharpe ниже нуля значит, что стратегия не заработала на истории.`;
-  if (id === "train" || id === "tune") {
-    const cmp =
-      d.sac_pct != null && d.bh_pct != null
-        ? ` На тестовой выборке SAC ${pct(d.sac_pct, 1)}, просто держать (Buy&Hold) ${pct(d.bh_pct, 1)}.`
-        : "";
-    return `Модель обучена.${cmp}${d.worse ? " Результат заметно хуже рынка — лучше откатить модель или проверить бэктестом." : ""}`;
-  }
+  if (id === "train" || id === "tune") return d.passed ? `Модель обучена: преимущество есть на ${d.folds_won} из ${d.folds?.length} отрезков.` : `Модель обучена, но преимущества нет: ${whyNot(d) || "проверка не пройдена"}.`;
+  if (id === "forecast_report" && d.output) return d.output.split("\n")[0];
   return "Готово.";
 }
 
-function Ring({ pct }: { pct: number }) {
-  const r = 14;
-  const c = 2 * Math.PI * r;
-  const v = Math.max(0, Math.min(100, pct));
-  return (
-    <svg className="ring" viewBox="0 0 36 36" width="40" height="40" role="img" aria-label={`${Math.round(v)}%`}>
-      <circle className="ring-bg" cx="18" cy="18" r={r} />
-      <circle className="ring-fg" cx="18" cy="18" r={r} strokeDasharray={c} strokeDashoffset={c * (1 - v / 100)} />
-      <text x="18" y="21.5" textAnchor="middle">
-        {Math.round(v)}
-      </text>
-    </svg>
-  );
+const BT_MONTHS = [3, 6, 12];
+const BT_COINS = [3, 5, 10];
+const BT_SEC_PER_CANDLE = 0.009;
+
+const BT_KEY = "bitbot.backtest";
+
+/** Период и число монет бэктеста: помнит этот браузер, настройки бота не трогает. Профиль — тот, что открыт на странице. */
+function useBacktest() {
+  const { chosen, spot } = useLearnProfile();
+  const [pick, setPick] = useState(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(BT_KEY) ?? "{}") as { months?: number; coins?: number };
+      return { months: BT_MONTHS.includes(v.months ?? 0) ? v.months! : 3, coins: BT_COINS.includes(v.coins ?? 0) ? v.coins! : 5 };
+    } catch {
+      return { months: 3, coins: 5 };
+    }
+  });
+  const set = (v: Partial<typeof pick>) => {
+    const next = { ...pick, ...v };
+    setPick(next);
+    try {
+      localStorage.setItem(BT_KEY, JSON.stringify(next));
+    } catch {
+      /* без хранилища выбор живёт до закрытия страницы */
+    }
+  };
+  const candles = (pick.coins * pick.months * 43_200) / (parseInt(chosen?.timeframe ?? "15", 10) || 15);
+  const min = Math.max(5, Math.round((candles * BT_SEC_PER_CANDLE) / 60 / 5) * 5); // замер на ноутбуке
+  const time = min < 60 ? `${min} мин` : `${(min / 60).toFixed(1).replace(".", ",")} ч`;
+  return { ...pick, set, profile: chosen, time, text: `«${chosen?.label ?? "Блючипы"}», ${spot ? "спот" : "фьючерсы"}, ${pick.months} мес., ${pick.coins} ${plural(pick.coins, ["монета", "монеты", "монет"])}` };
 }
 
-function JobRow({ def: main, alt, profile }: { def: JobDef; alt?: JobDef; profile?: ProfileInfo }) {
-  const jobs = useStore((s) => s.jobs);
-  // Строка с двумя вариантами (обучение и тюнинг): показываем тот, что идёт или закончился последним.
-  const def = alt && (jobs[alt.id]?.running || (!jobs[main.id] && jobs[alt.id])) ? alt : main;
-  const job: JobState | undefined = jobs[def.id];
+/** Проверка: круглый значок и есть кнопка. Наведение показывает «пуск», во время работы вокруг бежит кольцо. */
+function JobRow({ def }: { def: JobDef }) {
+  const job: JobState | undefined = useStore((s) => s.jobs[def.id]);
   const groupSource = useStore((s) => s.jobGroups[def.group]);
   const online = useStore((s) => s.alive);
-  const [confirm, setConfirm] = useState<JobDef | null>(null);
-  // Обучение и тюнинг делят один замок: пока идёт одно, второе недоступно.
-  const sibling = JOBS.some(
-    (j) => j.group === def.group && j.id !== def.id && jobs[j.id]?.running,
-  );
-  // Группа занята, а у этой задачи своего прогресса нет — её запустили из другого окна или по расписанию.
-  const foreign = groupSource !== undefined && !job?.running && !sibling;
+  const [confirm, setConfirm] = useState(false);
+  // Группа занята, а своего прогресса нет — запустили из другого окна или по расписанию.
+  const foreign = groupSource !== undefined && !job?.running;
   const d = job?.done;
+  const run = Boolean(job?.running);
+  const done = num(job?.info.pct) ?? 0;
+  const off = !online ? "Нет связи с ботом" : foreign ? "Уже идёт" : undefined;
+  const bt = useBacktest();
+  const isBt = def.id === "backtest";
+  const [gear, setGear] = useState(false);
   return (
-    <li className={`job${job?.running ? " run" : d ? (d.ok ? " ok" : " bad") : ""}`}>
-      <div className="job-h">
-        <span className="job-ico" aria-hidden="true">
-          {STEP_ICON[main.id]}
+    <li className={`job${run ? " run" : d ? (d.ok ? " ok" : " bad") : ""}${confirm ? " ask" : ""}`}>
+      <button type="button" className="job-go" aria-label={run ? `${def.title}: выполняется` : `${def.button}: ${def.title}`} aria-expanded={confirm} disabled={run || Boolean(off)} title={run ? undefined : (off ?? def.button)} onClick={() => setConfirm(!confirm)}>
+        {run && (
+          <svg className={`job-ring${done ? "" : " wait"}`} viewBox="0 0 48 48" aria-hidden="true">
+            <circle className="bg" cx="24" cy="24" r="22.5" />
+            <circle cx="24" cy="24" r="22.5" pathLength={100} strokeDasharray={`${done || 28} 100`} />
+          </svg>
+        )}
+        <span className="g-ico">{STEP_ICON[def.id]}</span>
+        <span className="g-play">
+          <Play weight="fill" />
         </span>
-        <b>{main.title}</b>
-        <Q tip={alt ? `${main.what} С подбором параметров: ${alt.what}` : main.what} />
+      </button>
+      <div className="job-h">
+        <b>{def.title}</b>
+        <Q tip={def.what} />
+        {isBt && (
+          <button type="button" className="job-gear" aria-label="Период и монеты бэктеста" title="Период и монеты" aria-expanded={gear} onClick={() => setGear(!gear)}>
+            <GearSix />
+          </button>
+        )}
       </div>
-      {job?.running ? (
-        <>
-          {def.id === "train" || def.id === "tune" ? (
-            <div className="ring-row">
-              <Ring pct={num(job.info.pct) ?? 0} />
-              <p className="note-soon">
-                {progressText(def.id, job.info)}. Закрыть приложение можно — бот
-                доработает сам.
-              </p>
-            </div>
-          ) : (
-            <>
-              <div
-                className="prog"
-                role="progressbar"
-                aria-valuenow={Math.round(num(job.info.pct) ?? 0)}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-label={def.title}
-              >
-                <i style={{ width: `${num(job.info.pct) ?? 0}%` }} />
+      {isBt && (
+        <div className="fold" data-open={gear}>
+          <div>
+            <div className="bt-set">
+              <div className="bt-row">
+                <span>Период</span>
+                <Seg label="Период" value={bt.months} options={BT_MONTHS.map((m) => [m, `${m} мес.`] as const)} onChange={(months) => bt.set({ months })} />
               </div>
-              <p className="note-soon">
-                {progressText(def.id, job.info)}. Закрыть приложение можно — бот
-                доработает сам.
-              </p>
-            </>
+              <div className="bt-row">
+                <span>Монеты</span>
+                <Seg label="Монеты" value={bt.coins} options={BT_COINS.map((n) => [n, String(n)] as const)} onChange={(coins) => bt.set({ coins })} />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {run ? (
+        <p className="note-soon" role="progressbar" aria-valuenow={Math.round(done)} aria-valuemin={0} aria-valuemax={100} aria-label={def.title}>
+          {progressText(def.id, job!.info)}. Приложение можно закрыть.
+        </p>
+      ) : foreign ? (
+        <p className="note-soon">Идёт, запущено {groupSource === "telegram" ? "из Telegram" : "в другом окне"}.</p>
+      ) : d ? (
+        <div className={`job-res ${d.ok ? "" : "down"}`}>
+          <p className="note-soon">{resultText(def.id, d)}</p>
+          {d.ok && d.output && (
+            <details className="sig-more">
+              <summary>Отчёт</summary>
+              <pre className="job-out">{d.output}</pre>
+            </details>
           )}
-        </>
+        </div>
       ) : (
-        <>
-          {d && (
-            <div className={`job-res ${d.ok ? "" : "down"}`}>
-              <p className="note-soon">
-                {d.ok && (
-                  <svg className="chk" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-                    <circle cx="12" cy="12" r="10" />
-                    <path d="M7 12.5l3.2 3.2L17 9" />
-                  </svg>
-                )}
-                {resultText(def.id, d)}
-              </p>
-              {d.ok && d.output && <pre className="job-out">{d.output}</pre>}
-            </div>
-          )}
-          {foreign && (
-            <p className="note-soon">
-              Идёт, запущено{" "}
-              {groupSource === "telegram" ? "из Telegram" : "в другом окне"} —
-              дождитесь конца.
-            </p>
-          )}
-          {confirm ? (
-            <div className="confirm-box">
-              <span>
-                {profile && <>Профиль «{profile.label}». </>}
-                {confirm.warn}
-              </span>
-              <div className="btn-row">
-                <button
-                  className="btn"
-                  type="button"
-                  onClick={() => setConfirm(null)}
-                >
-                  Отмена
-                </button>
-                <button
-                  className="btn primary"
-                  type="button"
-                  onClick={() => {
-                    setConfirm(null);
-                    void actions.runJob(confirm.id, profile?.id);
-                  }}
-                >
-                  Запустить
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="btn-row">
-              {[main, ...(alt ? [alt] : [])].map((j) => (
-                <button
-                  key={j.id}
-                  className="btn"
-                  type="button"
-                  disabled={!online || sibling || foreign}
-                  title={sibling || foreign ? "Идёт другая задача этой группы" : undefined}
-                  onClick={() => setConfirm(j)}
-                >
-                  {j.button}
-                </button>
-              ))}
-            </div>
-          )}
-        </>
+        <p className="note-soon">Ещё не запускали</p>
+      )}
+      {confirm && !run && (
+        <div className="confirm-box">
+          <span>{isBt ? `${bt.text}: примерно ${bt.time}, в первый раз дольше — качаются свечи. ${def.warn}` : def.warn}</span>
+          <div className="btn-row">
+            <button className="btn" type="button" onClick={() => setConfirm(false)}>
+              Отмена
+            </button>
+            <button
+              className="btn primary"
+              type="button"
+              onClick={() => {
+                setConfirm(false);
+                void (isBt ? actions.runJob(def.id, bt.profile?.id, { months: bt.months, coins: bt.coins }) : actions.runJob(def.id));
+              }}
+            >
+              Запустить
+            </button>
+          </div>
+        </div>
       )}
     </li>
   );
@@ -264,20 +305,20 @@ const ALPHA_JOBS: JobId[] = [
   "alpha_report",
   "live_divergence",
   "ai_isolation",
+  "forecast_report",
 ];
 
 /** Нейросеть SAC участвует в решениях только в режимах «Нейросеть» и «AI + нейросеть». */
-function sacRole(mode: string): { used: boolean; text: string } {
+function sacRole(mode: string, votes: boolean): { used: boolean; text: string } {
   if (mode === "dqn")
     return {
       used: true,
       text: "Сейчас сделки решает именно эта нейросеть — качество обучения напрямую влияет на торговлю.",
     };
   if (mode === "hybrid")
-    return {
-      used: true,
-      text: "Сделка открывается, когда нейросеть и AI согласны, поэтому плохая модель режет и хорошие сигналы AI.",
-    };
+    return votes
+      ? { used: true, text: "Нейросеть доказала, что точнее AI: сделка открывается, только когда они согласны." }
+      : { used: false, text: "Решает AI. Нейросеть отвечает на те же вопросы и ни на что не влияет, пока не докажет, что точнее." };
   return {
     used: false,
     text: "Режим сейчас без SAC — обучение пока ни на что не влияет. Включается выбором режима «Нейросеть» или «AI + нейросеть».",
@@ -302,16 +343,19 @@ const STEP_ICON: Record<string, JSX.Element> = {
   alpha_report: <Sigma />,
   live_divergence: <GitDiff />,
   ai_isolation: <Sparkle />,
+  forecast_report: <ChartLine />,
 };
 
 const PROFILE_ICON: Record<string, JSX.Element> = { bluechip: <CurrencyBtc />, altcoin: <Rocket />, meme: <Fire /> };
 
 function ProfilePicker({
   profiles,
+  models,
   value,
   onChange,
 }: {
   profiles: ProfileInfo[];
+  models: ModelInfo[];
   value: string;
   onChange: (id: string) => void;
 }) {
@@ -365,48 +409,48 @@ function ProfilePicker({
             : { display: "none" }
         }
       />
-      {profiles.map((p) => (
-        <button
-          key={p.id}
-          type="button"
-          role="radio"
-          aria-checked={p.id === value}
-          className={`prof ${p.id === value ? "on" : ""}`}
-          onClick={() => onChange(p.id)}
-        >
-          <span className="prof-ico" aria-hidden="true">
-            {PROFILE_ICON[p.id] ?? <ChartBar />}
-          </span>
-          <b>{p.label}</b>
-          <span>
-            {p.timeframe} · {p.train_top_n} монет
-          </span>
-          <span className="prof-m">
-            {p.model_exists ? `модель от ${when(p.trained_at)}` : "не обучена"}
-          </span>
-          {p.active && <i className="pill ok">торгует сейчас</i>}
-        </button>
-      ))}
+      {profiles.map((p) => {
+        const m = models.find((x) => x.profile === p.id);
+        const st = modelState(p, m);
+        return (
+          <button key={p.id} type="button" role="radio" aria-checked={p.id === value} className={`prof ${p.id === value ? "on" : ""}`} onClick={() => onChange(p.id)}>
+            <span className={`prof-st ${st.cls}`} role="img" aria-label={`Модель ${st.text}`} title={`Модель ${st.text}`}>
+              {st.icon}
+            </span>
+            <span className="prof-ico" aria-hidden="true">
+              {PROFILE_ICON[p.id] ?? <ChartBar />}
+            </span>
+            <b>{p.label}</b>
+            <span>
+              {p.timeframe} · {p.train_top_n} монет
+            </span>
+            {p.model_exists && <span className="prof-m">модель от {when(p.trained_at)}</span>}
+            <span className="prof-f">
+              {m && <Trend m={m.metrics} icon />}
+              {p.active && <i className="pill ok">торгует сейчас</i>}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }
 
-export function ModelCard() {
+/** Профиль, который сейчас смотрят в «Обучении» (по умолчанию — торгующий), и рынок его модели. */
+function useLearnProfile() {
   const profiles = useStore((s) => s.profiles);
-  const backupProfile = useStore((s) => s.backupProfile);
-  const activeId = profiles.find((p) => p.active)?.id ?? profiles[0]?.id ?? "";
-  const [picked, setPicked] = useState<string | null>(null);
-  const chosen = profiles.find((p) => p.id === (picked ?? activeId));
+  const picked = useStore((s) => s.learnProfile);
+  const spot = useStore((s) => cfg<string>(s.config, "MARKET_TYPE", "linear") === "spot");
+  const chosen = profiles.find((p) => p.id === picked) ?? profiles.find((p) => p.active) ?? profiles[0];
+  return { profiles, chosen, spot, pick: (id: string) => useStore.setState({ learnProfile: id }) };
+}
+
+export function ModelCard() {
+  const { profiles, chosen, spot, pick } = useLearnProfile();
   const mode = useStore((s) => s.bot?.mode ?? "ai");
-  const canRollback = useStore((s) => s.rollbackAvailable);
-  const sacBusy = useStore(
-    (s) =>
-      "sac" in s.jobGroups ||
-      Boolean(s.jobs.train?.running || s.jobs.tune?.running),
-  );
-  const online = useStore((s) => s.alive);
-  const [confirm, setConfirm] = useState(false);
-  const role = sacRole(mode);
+  const status = useStore((s) => s.models);
+  const duel = useStore((s) => s.opsStatus?.duel ?? null);
+  const role = sacRole(mode, Boolean(duel?.votes));
   return (
     <article className="card learn-model">
       <div className="card-h">
@@ -414,88 +458,163 @@ export function ModelCard() {
           <Brain className="h-ico" />
           Нейросеть SAC
         </h2>
-        <span className={`pill sp ${role.used ? "ok" : ""}`}>
-          {role.used ? "участвует в решениях" : "сейчас не используется"}
-        </span>
+        <span className={`pill sp ${role.used ? "ok" : ""}`}>{role.used ? "участвует в решениях" : mode === "hybrid" ? "наблюдает" : "сейчас не используется"}</span>
       </div>
       <p className="note-soon role">{role.text}</p>
       <ul className="jobs">
         {chosen && (
           <li className="job">
             <div className="job-h">
-              <b>Какой профиль обучать</b>
-              <Q tip="У каждого профиля рынка своя модель, свой таймфрейм и своё число монет в обучении. Обучение и тюнинг ниже работают с выбранным профилем; торговать продолжает активный." />
+              <b>Модели для рынка</b>
+              <span className="mkt-now">
+                {spot ? <Coins weight="duotone" /> : <ArrowsDownUp weight="bold" />}
+                <b>{spot ? "Спот" : "Фьючерсы"}</b>
+                {spot ? "только покупка" : "лонг и шорт"}
+              </span>
+              <Q tip="У каждого профиля монет две модели: для спота (купить и продать) и для фьючерсов (лонг и шорт). Показаны модели выбранного рынка; рынок переключается во вкладке «Стратегия»." />
             </div>
-            <ProfilePicker
-              profiles={profiles}
-              value={chosen.id}
-              onChange={setPicked}
-            />
-            {!chosen.active && (
-              <p className="note-soon">
-                Этот профиль сейчас не торгует: новая модель начнёт работать,
-                когда вы переключитесь на него (вкладка «Стратегия»).
-              </p>
-            )}
+            <ProfilePicker profiles={profiles} models={status?.models ?? []} value={chosen.id} onChange={pick} />
+            {!chosen.active && <p className="note-soon">Этот профиль сейчас не торгует: модель начнёт работать, когда вы переключитесь на него.</p>}
           </li>
         )}
-        {chosen && <ApprovalRow profile={chosen} used={role.used} />}
-        <JobRow def={JOBS.find((j) => j.id === "train")!} alt={JOBS.find((j) => j.id === "tune")!} profile={chosen} />
-        <li className="job">
-          <div className="job-h">
-            <span className="job-ico" aria-hidden="true">
-            <ArrowCounterClockwise />
-          </span>
-          <b>Откат модели SAC</b>
-            <Q tip="Возвращает модель, которая была до последнего обучения. Бот подхватит её в следующем цикле." />
-          </div>
-          {!canRollback ? (
-            <p className="note-soon">
-              Резервной копии пока нет: она появляется после первого
-              переобучения.
-            </p>
-          ) : confirm ? (
-            <div className="confirm-box">
-              <span>
-                Модель профиля «
-                {profiles.find((p) => p.id === backupProfile)?.label ??
-                  "активного"}
-                » будет заменена той, что была до последнего обучения.
-              </span>
-              <div className="btn-row">
-                <button
-                  className="btn"
-                  type="button"
-                  onClick={() => setConfirm(false)}
-                >
-                  Отмена
-                </button>
-                <button
-                  className="btn danger"
-                  type="button"
-                  onClick={() => {
-                    setConfirm(false);
-                    void actions.rollbackModel();
-                  }}
-                >
-                  Откатить
-                </button>
-              </div>
-            </div>
-          ) : (
-            <button
-              className="btn"
-              type="button"
-              disabled={!online || sacBusy}
-              title={sacBusy ? "Идёт обучение" : undefined}
-              onClick={() => setConfirm(true)}
-            >
-              Откатить модель
-            </button>
-          )}
-        </li>
+        {chosen && <SacActions profile={chosen} spot={spot} />}
+        {chosen && <ApprovalRow profile={chosen} used={role.used} status={status} reload={loadModels} />}
+        {chosen?.active && chosen.model_exists && <DuelRow duel={duel} />}
+        {chosen && <SacSettings profile={chosen} trades={status?.models.find((x) => x.profile === chosen.id)?.trades ?? 0} />}
       </ul>
     </article>
+  );
+}
+
+/** Сколько займёт обучение на обычном ноутбуке: 50 000 шагов ≈ 20 минут (четыре отрезка по три сети); первая загрузка двух лет истории — ещё минут 15. */
+const minutes = (steps: number) => {
+  const m = Math.round(((steps / 50_000) * 20) / 5) * 5;
+  return m < 60 ? `≈${Math.max(5, m)} мин` : `≈${(m / 60).toFixed(m % 60 ? 1 : 0).replace(".", ",")} ч`;
+};
+
+type SacAsk = "train" | "tune" | "rollback";
+
+/** Обучить, подобрать параметры, откатить: три кнопки-значка; во время работы на их месте — живой значок процесса. */
+function SacActions({ profile, spot }: { profile: ProfileInfo; spot: boolean }) {
+  const jobs = useStore((s) => s.jobs);
+  const busy = useStore((s) => "sac" in s.jobGroups);
+  const online = useStore((s) => s.alive);
+  const profiles = useStore((s) => s.profiles);
+  const steps = useStore((s) => cfg<number>(s.config, "TOTAL_TIMESTEPS", 50_000));
+  const [ask, setAsk] = useState<SacAsk | null>(null);
+  const [roll, setRoll] = useState<"" | "run" | "done">("");
+  useEffect(() => {
+    setAsk(null);
+    setRoll("");
+  }, [profile.id]);
+  const runId = jobs.tune?.running ? "tune" : jobs.train?.running ? "train" : null;
+  const info = runId ? jobs[runId]!.info : {};
+  const who = profiles.find((p) => p.id === info.profile)?.label;
+  const last = [jobs.train?.done, jobs.tune?.done]
+    .filter((d): d is JobDone => Boolean(d && d.profile === profile.id && (d.market === "spot") === spot))
+    .sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0];
+  const rollback = async () => {
+    setAsk(null);
+    setRoll("run");
+    const from = Date.now();
+    const ok = await actions.rollbackModel(profile.id);
+    // Откат мгновенный: даём анимации один оборот, чтобы было видно, что произошло.
+    await new Promise((r) => setTimeout(r, Math.max(0, 900 - (Date.now() - from))));
+    setRoll(ok ? "done" : "");
+    if (ok) {
+      loadModels();
+      setTimeout(() => setRoll(""), 4000);
+    }
+  };
+  const pctNow = num(info.pct) ?? 0;
+  if (runId || roll)
+    return (
+      <li className="job">
+        <div className={`sac-live ${roll ? `roll ${roll}` : runId}`} role="status">
+          <SacPulse pct={roll ? null : pctNow > 0 ? pctNow : null} icon={roll === "done" ? <SealCheck weight="fill" /> : roll ? <ArrowCounterClockwise weight="bold" /> : runId === "tune" ? <SlidersHorizontal weight="duotone" /> : <Brain weight="duotone" />} />
+          <div className="sac-live-t">
+            <b>{roll === "done" ? "Вернулась прежняя модель" : roll ? "Возвращаю прежнюю модель…" : runId === "tune" ? "Подбираю параметры" : "Обучаю нейросеть"}</b>
+            <span>
+              {roll === "done"
+                ? "Передумали — нажмите «Откатить» ещё раз"
+                : roll
+                  ? profile.label
+                  : `${who ?? profile.label}${pctNow > 0 ? ` · ${progressText(runId!, info)}` : " · скачиваю историю монет"}`}
+            </span>
+            {!roll && <small>Приложение можно закрыть: бот доработает сам</small>}
+          </div>
+        </div>
+      </li>
+    );
+  const acts: { id: SacAsk; icon: JSX.Element; name: string; sub: string; off?: string }[] = [
+    { id: "train", icon: <Brain weight="duotone" />, name: profile.model_exists ? "Переобучить" : "Обучить", sub: minutes(steps) },
+    { id: "tune", icon: <SlidersHorizontal weight="duotone" />, name: "Подобрать", sub: "параметры, ≈40 мин" },
+    { id: "rollback", icon: <ArrowCounterClockwise weight="bold" />, name: "Откатить", sub: profile.can_rollback ? "к прежней" : "прежней нет", off: profile.can_rollback ? undefined : "Прежняя версия появится после переобучения" },
+  ];
+  return (
+    <li className="job">
+      <div className="sac-acts" role="group" aria-label={`Модель профиля ${profile.label}`}>
+        {acts.map((a) => {
+          const off = !online ? "Нет связи с ботом" : busy ? "Идёт другое обучение" : a.off;
+          return (
+            <button key={a.id} type="button" className={`sac-act ${a.id}`} aria-pressed={ask === a.id} disabled={Boolean(off)} title={off ?? JOBS.find((j) => j.id === a.id)?.what} onClick={() => setAsk(ask === a.id ? null : a.id)}>
+              <span className="sac-ico" aria-hidden="true">
+                {a.icon}
+              </span>
+              <b>{a.name}</b>
+              <small>{a.sub}</small>
+            </button>
+          );
+        })}
+      </div>
+      {ask && (
+        <div className="confirm-box">
+          <span>
+            «{profile.label}», {spot ? "спот" : "фьючерсы"}.{" "}
+            {ask === "rollback" ? "Модель поменяется местами с той, что была до последнего обучения. Повторный откат вернёт всё обратно." : JOBS.find((j) => j.id === ask)!.warn}
+          </span>
+          <div className="btn-row">
+            <button className="btn" type="button" onClick={() => setAsk(null)}>
+              Отмена
+            </button>
+            <button
+              className="btn primary"
+              type="button"
+              onClick={() => {
+                if (ask === "rollback") return void rollback();
+                setAsk(null);
+                void actions.runJob(ask, profile.id);
+              }}
+            >
+              {ask === "rollback" ? "Откатить" : "Запустить"}
+            </button>
+          </div>
+        </div>
+      )}
+      {/* Удачный итог виден ниже, в «Допуске»; здесь — только почему не получилось. */}
+      {last && !last.ok && !ask && (
+        <p className="note-soon sac-last down">
+          {when(last.at ? new Date(last.at * 1000).toISOString() : null)}: {resultText("train", last)}
+        </p>
+      )}
+    </li>
+  );
+}
+
+/** Живой значок процесса: кольцо прогресса, «дышащая» иконка и бегущие искры. pct=null — время неизвестно. */
+function SacPulse({ pct, icon }: { pct: number | null; icon: JSX.Element }) {
+  const c = 2 * Math.PI * 34;
+  return (
+    <span className={`sac-pulse${pct === null ? " wait" : ""}`} role="img" aria-label={pct === null ? "Выполняется" : `Выполнено ${Math.round(pct)}%`}>
+      <svg viewBox="0 0 76 76" aria-hidden="true">
+        <circle className="bg" cx="38" cy="38" r="34" />
+        <circle className="fg" cx="38" cy="38" r="34" strokeDasharray={c} strokeDashoffset={pct === null ? c * 0.72 : c * (1 - Math.min(100, pct) / 100)} />
+      </svg>
+      <i className="spark" />
+      <i className="spark" />
+      <i className="spark" />
+      <span className="sac-ico">{icon}</span>
+    </span>
   );
 }
 
@@ -505,9 +624,9 @@ function AlphaCard() {
       <div className="card-h">
         <h2>
           <MagnifyingGlass className="h-ico" />
-          Поиск преимущества (альфы)
+          Есть ли преимущество
         </h2>
-        <Q tip="Альфа — заработок сверх случайности. Проверки показывают, есть ли у стратегий и AI настоящее преимущество или пока везение." />
+        <Q tip="Преимущество — заработок сверх случайности. Проверки показывают, есть ли у стратегий и AI настоящее преимущество или пока везение." />
       </div>
       <ul className="jobs">
         {ALPHA_JOBS.map((id) => (
@@ -518,26 +637,30 @@ function AlphaCard() {
   );
 }
 
-/** Путь к реальным деньгам: модель и четыре проверки. «Готово» — задача выполнена, а не «преимущество найдено»:
- *  вердикт каждой проверки — в её результате ниже. */
-const PATH: { id: JobId | "model"; label: string }[] = [
-  { id: "model", label: "Модель обучена" },
+/** Путь к реальным деньгам. Модель у каждого профиля своя, поэтому первый шаг зависит от профиля; четыре проверки
+ *  общие: они про стратегии, AI и все сделки бота. «Готово» у проверки — выполнена, а не «преимущество найдено». */
+const PATH: { id: JobId; label: string }[] = [
   { id: "backtest", label: "Бэктест" },
-  { id: "alpha_report", label: "Значимость альфы" },
+  { id: "alpha_report", label: "Преимущество или везение" },
   { id: "live_divergence", label: "Live против бэктеста" },
   { id: "ai_isolation", label: "Вклад AI" },
 ];
 
-/** Шаги пути к реальным деньгам и их состояние: «Обучение» и полоса на «Главной». */
 function usePath() {
+  useModels();
   const jobs = useStore((s) => s.jobs);
-  const active = useStore((s) => s.profiles.find((p) => p.active));
-  const state = (id: JobId | "model"): "ok" | "run" | "bad" | "" => {
-    if (id === "model") return jobs.train?.running || jobs.tune?.running ? "run" : active?.model_exists ? "ok" : "";
-    const j = jobs[id];
-    return j?.running ? "run" : j?.done ? (j.done.ok ? "ok" : "bad") : "";
-  };
-  const steps = PATH.map((p) => ({ ...p, st: state(p.id) }));
+  const models = useStore((s) => s.models);
+  const { chosen } = useLearnProfile();
+  const busy = jobs.train?.running ? jobs.train : jobs.tune?.running ? jobs.tune : null;
+  const mine = Boolean(busy && chosen && (busy.info.profile ?? chosen.id) === chosen.id);
+  const st = chosen ? modelState(chosen, models?.models.find((m) => m.profile === chosen.id)) : null;
+  // Пройден, только когда модель допущена: обученная, но слабая дела не продвигает.
+  const model = { id: "model", label: "Нейросеть", tip: mine ? "Модель учится" : `Модель ${st?.text ?? "не обучена"}`, st: mine ? "run" : st?.cls === "ok" ? "ok" : st?.cls === "bad" ? "bad" : st?.cls === "wait" ? "warn" : "" };
+  const rest = PATH.map((p) => {
+    const j = jobs[p.id];
+    return { ...p, tip: undefined, st: j?.running ? "run" : j?.done ? (j.done.ok ? "ok" : "bad") : "" };
+  });
+  const steps = [model, ...rest];
   return { steps, done: steps.filter((s) => s.st === "ok").length };
 }
 
@@ -550,37 +673,51 @@ export function PathBar() {
     useStore.getState().setTab("learn");
   };
   return (
-    <article className="card path-bar">
-      <div className="card-h">
-        <h2>Путь к реальным деньгам</h2>
-        <span className="pill sp">
-          {done} из {steps.length}
-        </span>
-      </div>
-      <div className="prog" role="progressbar" aria-valuenow={done} aria-valuemin={0} aria-valuemax={steps.length} aria-label="Путь к реальным деньгам">
-        <i style={{ width: `${(done / steps.length) * 100}%` }} />
-      </div>
-      <p className="note-soon">
-        {next ? `Следующий шаг — «${next.label}». ` : "Все проверки пройдены. "}
-        Пройдите его, прежде чем включать реальные деньги.{" "}
-        <button className="btn" type="button" onClick={open}>
-          Подробно
-        </button>
-      </p>
-    </article>
+    <button className="card path-bar" type="button" title="Открыть шаги в «Обучении»" onClick={open}>
+      <span className="pb-t">
+        <b>Путь к реальным деньгам</b>
+        <small>{next ? `Дальше: ${next.label}` : "Все проверки пройдены"}</small>
+      </span>
+      <span className="pb-s" role="img" aria-label={`Пройдено ${done} из ${steps.length}`}>
+        {steps.map((x) => (
+          <i key={x.id} className={x.st} />
+        ))}
+      </span>
+      <span className="pb-n num" aria-hidden="true">
+        {done}/{steps.length}
+      </span>
+      <CaretRight weight="bold" aria-hidden="true" />
+    </button>
   );
 }
 
 function LearnPath() {
   const { steps, done } = usePath();
+  const { profiles, chosen, spot, pick } = useLearnProfile();
+  const models = useStore((s) => s.models);
   return (
     <article className="card learn-hero">
       <div className="learn-hero-t">
         <h2>Путь к реальным деньгам</h2>
-        <p>Модель и четыре проверки. Всё идёт в фоне, бот торгует на бумаге.</p>
+        <div className="path-who">
+          <span className="path-prof" role="radiogroup" aria-label="Для какого профиля показан путь">
+            {profiles.map((p) => {
+              const m = modelState(p, models?.models.find((x) => x.profile === p.id));
+              return (
+                <button key={p.id} type="button" role="radio" aria-checked={p.id === chosen?.id} title={`${p.label}: модель ${m.text}`} className={m.cls} onClick={() => pick(p.id)}>
+                  {PROFILE_ICON[p.id] ?? <ChartBar />}
+                  <i className={`dot ${m.cls === "wait" ? "warn" : m.cls}`} />
+                </button>
+              );
+            })}
+          </span>
+          <p>
+            {chosen ? `«${chosen.label}», ${spot ? "спот" : "фьючерсы"}` : "Профиль не выбран"}. Модель у каждого профиля своя, четыре проверки общие.
+          </p>
+        </div>
         <ol className="path-steps">
           {steps.map((s) => (
-            <li key={s.id} className={s.st}>
+            <li key={s.id} className={s.st} title={s.tip}>
               <span className="ps-ico" aria-hidden="true">
                 {STEP_ICON[s.id]}
               </span>
@@ -602,60 +739,91 @@ function LearnPath() {
 
 const APPROVED = new Set(["paper", "canary", "production"]);
 
-/** Модели SAC по профилям; перечитываются после обучения, тюнинга и допуска. */
-function useModels(): [ModelsStatus | null, () => void] {
-  const [m, setM] = useState<ModelsStatus | null>(null);
+/** Модели профилей на выбранном рынке — спрашиваем у бота. */
+const loadModels = () =>
+  void command("POST", EP.modelStatus)
+    .then((r) => useStore.setState({ models: r as unknown as ModelsStatus }))
+    .catch(() => useStore.setState({ models: null }));
+
+/** Перечитывать после обучения, тюнинга и смены рынка. */
+function useModels() {
   const online = useStore((s) => s.alive);
-  const trained = useStore((s) => s.jobs.train?.done);
-  const tuned = useStore((s) => s.jobs.tune?.done);
-  const load = useCallback(() => {
-    command("POST", EP.modelStatus)
-      .then((r) => setM(r as unknown as ModelsStatus))
-      .catch(() => setM(null));
-  }, []);
+  const trained = useStore((s) => s.jobs.train?.done?.at);
+  const tuned = useStore((s) => s.jobs.tune?.done?.at);
+  const market = useStore((s) => cfg<string>(s.config, "MARKET_TYPE", "linear"));
   useEffect(() => {
-    if (online) load();
-  }, [online, trained, tuned, load]);
-  return [m, load];
+    if (!online) return;
+    loadModels();
+    void useStore.getState().loadJobs().catch(() => undefined); // файлы моделей у рынков разные
+  }, [online, trained, tuned, market]);
 }
 
 /** Допуск модели к торговле: без него нейросеть не голосует, даже если обучена. */
-function ApprovalRow({ profile, used }: { profile: ProfileInfo; used: boolean }) {
-  const [status, reload] = useModels();
+const day = (ms: number) => new Date(ms).toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
+
+/** Итог проверки: отрезки истории по порядку и вердикт. */
+function SacCheck({ m }: { m: SacMetrics }) {
+  if (!m.folds?.length) return <p className="note-soon">Результата проверки нет: модель обучена вне приложения.</p>;
+  return (
+    <div className="sac-check">
+      <div className={`sac-verdict ${m.passed ? "ok" : "bad"}`}>
+        {m.passed ? <SealCheck weight="fill" /> : <Warning weight="fill" />}
+        <span>
+          <b>{m.passed ? "Преимущество есть" : "Преимущества нет"}</b>
+          <small>{m.passed ? `обыграла рынок на ${m.folds_won} из ${m.folds.length} отрезков` : whyNot(m)}</small>
+        </span>
+        <Q tip="История делится на отрезки. На каждом три сети учатся заново на прошлом, решает их среднее; модель и торгует дни, которых не видела: с комиссией, проскальзыванием, funding и стопом. Сравнивается с «купить и держать» или «не торговать» — что лучше. Прошлое не гарантирует будущего." />
+      </div>
+      <ol className="sac-folds">
+        {m.folds.map((f) => (
+          <li key={f.from} className={f.win ? "win" : ""} title={f.win ? "Обыграла рынок" : "Рынок был лучше"}>
+            <small>
+              {day(f.from)} – {day(f.to)}
+            </small>
+            <b className={f.sac_pct >= 0 ? "up" : "down"}>{pct(f.sac_pct, 1)}</b>
+            <small>рынок {pct(f.bh_pct, 1)}</small>
+          </li>
+        ))}
+      </ol>
+      <p className="note-soon">
+        Типичная монета за всё время: {pct(m.sac_pct ?? 0, 1)}, рынок {pct(m.bh_pct ?? 0, 1)}.
+        {m.unseen_pct != null && ` На монетах, которых не видела: ${pct(m.unseen_pct, 1)}.`}
+        {m.in_market != null && ` В сделке ${share(m.in_market)} времени.`}
+      </p>
+    </div>
+  );
+}
+
+function ApprovalRow({ profile, used, status, reload }: { profile: ProfileInfo; used: boolean; status: ModelsStatus | null; reload: () => void }) {
   const [confirm, setConfirm] = useState(false);
   const busy = useStore((s) => "sac" in s.jobGroups);
   const m: ModelInfo | undefined = status?.models.find((x) => x.profile === profile.id);
   const head = (
     <div className="job-h">
       <b>Допуск к торговле</b>
-      <Q tip="Обученная модель торгует только после вашего допуска. Сначала посмотрите проверку на новых для неё данных. Новое обучение снимает допуск." />
+      <Q tip="Обученная модель торгует только после вашего допуска. Сначала посмотрите проверку на днях, которых она не видела. Сама открывает сделки, уменьшает и закрывает их; стоп-лосс остаётся страховкой. Новое обучение снимает допуск. Допуск действует только в Paper: в Live нейросеть пока не голосует." />
     </div>
   );
   if (!status || !m) return <li className="job">{head}<p className="note-soon">Нет связи с ботом — статус модели появится, когда он ответит.</p></li>;
-  if (!m.exists) return <li className="job">{head}<p className="note-soon">Модели этого профиля ещё нет — обучите её кнопкой ниже.</p></li>;
+  if (!m.exists) return <li className="job">{head}<p className="note-soon">Модели этого профиля ещё нет — обучите её кнопкой выше.</p></li>;
   const ok = APPROVED.has(m.stage);
-  const { sac_pct: sac, bh_pct: bh, worse } = m.metrics;
-  const check =
-    sac != null && bh != null
-      ? `Проверка после обучения: нейросеть ${pct(sac)}, рынок («купить и держать») ${pct(bh)}.`
-      : "Результата проверки нет: модель обучена вне приложения.";
   return (
     <li className="job">
       {head}
       <p className="note-soon">
-        <span className={`pill sp ${ok ? "ok" : ""}`}>{ok ? "допущена к paper" : "ждёт вашего решения"}</span> {check}
-        {worse && " Модель заметно хуже рынка — допускать не советуем."}
+        <span className={`pill sp ${ok ? "ok" : ""}`}>{ok ? "допущена к Paper" : "ждёт вашего решения"}</span> <Trend m={m.metrics} />
       </p>
+      <SacCheck m={m.metrics} />
       {ok ? (
         <p className="note-soon">
-          {used ? "Нейросеть голосует в сделках этого профиля." : "Допущена, но в текущем режиме решений нейросеть не участвует."}
-          {!status.paper && " В live нужна полная проверка (от 14 дней в paper) — из приложения она не включается."}
+          {used ? "Нейросеть голосует в сделках этого профиля." : "Допущена, но сейчас сделки решает не она."}
+          {!status.paper && " Сейчас включён Live, а там она не голосует: нужна полная проверка от 14 дней в Paper, и в приложении её пока нет."}
         </p>
       ) : confirm ? (
         <div className="confirm-box">
           <span>
-            Нейросеть начнёт голосовать в сделках профиля «{profile.label}» в режимах «Нейросеть» и «AI + нейросеть». Деньги виртуальные
-            (paper); снять допуск — откатом или новым обучением.
+            В режиме «Нейросеть» сделки профиля «{profile.label}» будет решать она, а в «AI + нейросеть» получит голос, когда окажется точнее AI. Деньги
+            виртуальные (paper); снять допуск — откатом или новым обучением.
           </span>
           <div className="btn-row">
             <button className="btn" type="button" onClick={() => setConfirm(false)}>
@@ -675,54 +843,207 @@ function ApprovalRow({ profile, used }: { profile: ProfileInfo; used: boolean })
         </div>
       ) : (
         <button className="btn" type="button" disabled={busy} title={busy ? "Идёт обучение" : undefined} onClick={() => setConfirm(true)}>
-          Допустить к paper
+          Допустить к Paper
         </button>
       )}
     </li>
   );
 }
 
-/** Мета-модель: пока только счётчик накопленных сделок. Обучение и включение — позже, по вашему решению. */
+/** Кто точнее: один и тот же вопрос AI и нейросети (куда цена пойдёт первой), ответы сверяются со свечами. */
+function DuelRow({ duel }: { duel: OpsStatus["duel"] }) {
+  const n = duel?.n ?? 0;
+  const need = duel?.need ?? 200;
+  const state = duel?.votes ? "спорит с AI" : duel?.proven ? "точнее, ждёт допуска" : n >= need ? "пока не точнее" : "копит счёт";
+  return (
+    <li className="job">
+      <div className="job-h">
+        <b>Нейросеть против AI</b>
+        <Q tip="Нейросеть и AI отвечают на один вопрос: куда цена пойдёт сначала, вверх или вниз. Через 16 свечей ответы сверяются с рынком. Голос в режиме «AI + нейросеть» она получит, когда на 200 общих вопросах окажется точнее AI и это не похоже на случайность. После нового обучения счёт начинается заново." />
+        <span className={`pill sp ${duel?.votes ? "ok" : ""}`}>{state}</span>
+      </div>
+      {n > 0 && duel?.sac != null && duel.ai != null ? (
+        <ul className="duel" aria-label="Доля верных ответов">
+          {(
+            [
+              ["Нейросеть", duel.sac, <Brain key="s" />],
+              ["AI", duel.ai, <Sparkle key="a" />],
+            ] as const
+          ).map(([name, v, icon]) => (
+            <li key={name} className={v === Math.max(duel.sac!, duel.ai!) && duel.sac !== duel.ai ? "top" : ""}>
+              {icon}
+              <span>{name}</span>
+              <i aria-hidden="true">
+                <em style={{ width: share(v) }} />
+              </i>
+              <b>{share(v)}</b>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="note-soon">Счёт начнётся с первыми ответами AI: нужен ключ и режим с AI.</p>
+      )}
+      <div className="prog" role="progressbar" aria-valuenow={Math.min(n, need)} aria-valuemin={0} aria-valuemax={need} aria-label="Общих проверок">
+        <i style={{ width: `${Math.min(100, (n / need) * 100)}%` }} />
+      </div>
+      <p className="note-soon">
+        {n} из {need} проверок
+      </p>
+    </li>
+  );
+}
+
+const STEPS = [
+  [50_000, "Быстро", <Lightning key="f" />],
+  [150_000, "Дольше", <Timer key="m" />],
+  [500_000, "Тщательно", <Brain key="l" />],
+] as const;
+const EVERY = [25, 50, 100];
+
+/** Настройки обучения: общие для всех моделей; монеты и таймфрейм у каждой свои — их задаёт профиль. */
+function SacSettings({ profile, trades }: { profile: ProfileInfo; trades: number }) {
+  const [open, setOpen] = useState(false);
+  const config = useStore((s) => s.config);
+  const schema = useStore((s) => s.schema);
+  const steps = cfg<number>(config, "TOTAL_TIMESTEPS", 50_000);
+  const mode = cfg<string>(config, "ONLINE_LEARNING_MODE", "disabled");
+  const every = Math.max(1, cfg<number>(config, "ONLINE_LEARNING_TRIGGER", 50));
+  const on = mode === "periodic";
+  const have = trades % every;
+  const def = (k: string) => schema.find((d) => d.key === k);
+  const preset = STEPS.find(([v]) => v === steps);
+  const minC = def("TRAIN_MIN_CANDLES");
+  const topN = def("TRAIN_TOP_N");
+  const trig = def("ONLINE_LEARNING_TRIGGER");
+  return (
+    <li className="job sac-set">
+      <More
+        icon={<GearSix />}
+        title="Настройки обучения"
+        sub={`${preset ? preset[1].toLowerCase() : `${fmtN(steps, 0)} шагов`}, ${minutes(steps)} · ${on ? `само каждые ${every} сделок` : "само не переобучается"}`}
+        open={open}
+        onToggle={() => setOpen(!open)}
+      >
+        <div className="sac-set-b">
+          <p className="note-soon">Общие для всех моделей. Монеты и таймфрейм у каждой свои: их задаёт профиль.</p>
+          <div className="sac-f">
+            <b>
+              Сколько учить <Q tip="Чем дольше, тем больше ситуаций увидит модель. Дольше не значит лучше: слишком долгая учёба заставляет её запоминать прошлое. Время — для обычного ноутбука." />
+            </b>
+            <Tiles value={preset ? String(steps) : null} label="Сколько учить" options={STEPS.map(([v, n, icon]) => [String(v), n, icon, minutes(v)] as const)} onChange={(v) => void actions.patchConfig({ TOTAL_TIMESTEPS: Number(v) })} />
+            {!preset && <small>Сейчас своё значение: {fmtN(steps, 0)} шагов</small>}
+          </div>
+          <IRow
+            icon={<ArrowsClockwise />}
+            title="Переобучать автоматически"
+            tip="Новую модель бот проверяет на тех же данных, что и прежнюю. Прошла проверку и лучше прежней — заменяет её и ждёт вашего допуска. Не стала — остаётся прежняя. Счёт сделок свой у каждой модели."
+            sub={
+              !on
+                ? "Выключено: модель меняется только кнопками выше"
+                : `«${profile.label}»: ${have} из ${every} сделок до следующего обучения`
+            }
+          >
+            <Toggle on={on} label="Переобучать автоматически" onChange={(v) => void actions.patchConfig({ ONLINE_LEARNING_MODE: v ? "periodic" : "disabled" })} />
+          </IRow>
+          {on && (
+            <>
+              <div className="prog" role="progressbar" aria-valuenow={have} aria-valuemin={0} aria-valuemax={every} aria-label="Сделок до переобучения">
+                <i style={{ width: `${(have / every) * 100}%` }} />
+              </div>
+              <div className="sac-every" role="group" aria-label="Через сколько сделок переобучать">
+                <span>Через</span>
+                {EVERY.map((n) => (
+                  <button key={n} type="button" className="btn" aria-pressed={every === n} onClick={() => void actions.patchConfig({ ONLINE_LEARNING_TRIGGER: n })}>
+                    {n}
+                  </button>
+                ))}
+                {trig && <ParamInput d={trig} label="Своё число сделок" />}
+              </div>
+            </>
+          )}
+          {topN && on && (
+            <IRow icon={<ListNumbers />} title="Монет при автообучении" tip={topN.hint || undefined}>
+              <ParamInput d={topN} label="Монет при автообучении" />
+            </IRow>
+          )}
+          {minC && (
+            <IRow icon={<ClockCounterClockwise />} title="Минимум истории у монеты" tip="Монеты с более короткой историей в обучение не берутся: по ним модель выучит случайность." sub="в свечах таймфрейма профиля">
+              <ParamInput d={minC} label="Минимум свечей на монету" />
+            </IRow>
+          )}
+        </div>
+      </More>
+    </li>
+  );
+}
+
+/** Настоящая вероятность: что обещал сигнал и что вышло; мета-модель учится на этих же сделках. */
 export function MetaCard() {
   const [m, setM] = useState<MetaStatus | null>(null);
+  const on = useStore((s) => cfg<boolean>(s.config, "META_GATE", false));
   useEffect(() => {
     api<MetaStatus>("GET", EP.metaStatus).then(setM).catch(() => setM(null));
   }, []);
-  const share = m ? Math.min(100, (m.have / m.need) * 100) : 0;
+  const left = m ? Math.max(0, m.need - m.have) : 0;
   return (
     <article className="card learn-meta">
       <div className="card-h">
         <h2>
-          <TreeStructure className="h-ico" />
-          Мета-модель
+          <Percent className="h-ico" />
+          Настоящая вероятность
         </h2>
-        <Q tip="Оценивает по ответам стратегий, AI и нейросети, закроется ли сделка в плюс. Учится на сделках бота. Включаете её только вы." />
+        <Q tip="«Уверенность» — это оценка сигнала самим ботом, а не шанс на прибыль. Здесь видно, сколько сделок с такой уверенностью на самом деле вышли в плюс. Мета-модель учится на этих сделках и считает честный шанс для каждой новой." />
       </div>
       {!m ? (
         <p className="note-soon">Журнал решений недоступен.</p>
       ) : (
         <>
-          <div className="prog" role="progressbar" aria-valuenow={m.have} aria-valuemin={0} aria-valuemax={m.need} aria-label="Сделки для мета-модели">
-            <i style={{ width: `${share}%` }} />
+          {m.bins && m.bins.length > 0 ? (
+            <ul className="truth" aria-label="Обещал сигнал и вышло на деле">
+              {m.bins.map((b) => (
+                <li key={b.promised}>
+                  <span className="truth-l">
+                    обещал <b>{share(b.promised)}</b>
+                  </span>
+                  <span className="truth-bar" aria-hidden="true">
+                    <i className="p" style={{ width: share(b.promised) }} />
+                    <i className={`w ${m.break_even != null && b.won >= m.break_even ? "up" : "down"}`} style={{ width: share(b.won) }} />
+                    {m.break_even != null && <em style={{ left: share(m.break_even) }} />}
+                  </span>
+                  <span className="truth-r">
+                    вышло <b>{share(b.won)}</b>
+                    <small>
+                      {b.n} {plural(b.n, ["сделка", "сделки", "сделок"])}
+                    </small>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="note-soon">Появится после первых закрытых сделок.</p>
+          )}
+          {m.break_even != null && <p className="note-soon">Черта — {share(m.break_even)}: столько сделок должно быть в плюсе, чтобы выйти в ноль.</p>}
+          <IRow
+            icon={<Target />}
+            title="Пускать в сделку по настоящей вероятности"
+            tip="Бот откроет сделку, только если похожие решения окупались. Включить можно, когда мета-модель пройдёт проверку на сделках, которых не видела. Если позже она её не пройдёт, бот снова работает без неё."
+            off={!m.ready && !on}
+            sub={m.ready ? (on ? "решает вместе с остальными проверками" : "модель готова, включаете вы") : left ? `нужно ещё ${left} ${plural(left, ["сделка", "сделки", "сделок"])}, затем проверка` : "сделок хватает, но проверку модель пока не прошла"}
+          >
+            <Toggle on={on} disabled={!m.ready && !on} label="Пускать в сделку по настоящей вероятности" onChange={(v) => void actions.patchConfig({ META_GATE: v })} />
+          </IRow>
+          <div className="prog" role="progressbar" aria-valuenow={Math.min(m.have, m.need)} aria-valuemin={0} aria-valuemax={m.need} aria-label="Сделок для мета-модели">
+            <i style={{ width: `${Math.min(100, (m.have / m.need) * 100)}%` }} />
           </div>
           <p className="note-soon">
-            {m.have
-              ? `${String(m.have)} из ${String(m.need)} сделок для обучения, в плюс — ${String(m.wins)}.`
-              : `Сделки копятся в paper: нужно ${String(m.need)}.`}
+            {m.have} из {m.need} сделок{m.unmatched > 0 && `; ещё ${m.unmatched} без записи решения в учёбу не идут`}
           </p>
-          {m.unmatched > 0 && (
-            <p className="note-soon">
-              Не идут в обучение: {m.unmatched} {plural(m.unmatched, ["сделка", "сделки", "сделок"])} без записи решения (доверенные каналы).
-            </p>
-          )}
         </>
       )}
     </article>
   );
 }
 
-/** Раздел «Обучение»: путь к реальным деньгам, нейросеть и поиск преимущества. */
-/** Вкладка «Аналитика»: метрики, разбор сделок, модели и проверки преимущества. */
 /** «Обучение» — движок бота: путь к реальным деньгам, SAC, мета-модель, проверки преимущества. */
 export function Learn() {
   return (
@@ -731,25 +1052,61 @@ export function Learn() {
       <div className="cols">
         <div className="col">
           <ModelCard />
-          <MetaCard />
         </div>
         <div className="col">
           <AlphaCard />
-          <HonestyCard />
-          <OpsCard />
-          <ReportsCard dev />
+          <MetaCard />
         </div>
       </div>
     </section>
   );
 }
 
-/** «Аналитика» — только результаты: метрики счёта и разбор сделок. */
+/** «Аналитика» — что вышло: метрики, что с ботом, ответы AI и разбор сделок. */
+/** Сверху — сколько заработали и почему, ниже — где именно, потом AI; служебное свёрнуто внизу. */
 export function Stats() {
+  const a = useAnalysis();
+  const [tech, setTech] = useState(false);
   return (
     <section className="view enter learn" aria-label="Аналитика">
+      <SumCard a={a} />
       <MetricsCard />
-      <Journal part="analysis" />
+      <div className="cols">
+        <div className="col">
+          <DiagnoseCard />
+        </div>
+        <div className="col">
+          <Calendar />
+        </div>
+      </div>
+      {a.all && a.all.length > 0 && (
+        <div className="cols">
+          <div className="col">
+            <ByStrategy trades={a.all} pick={a.setStrategy} picked={a.strategy} />
+          </div>
+          <div className="col">
+            <ByHour trades={a.trades} />
+          </div>
+        </div>
+      )}
+      <div className="cols">
+        <div className="col">
+          <HonestyCard />
+        </div>
+        <div className="col">
+          <AiLogCard />
+        </div>
+      </div>
+      <More icon={<Wrench weight="bold" />} title="Служебное" sub="качество исполнения, проверка базы, разбор решения" open={tech} onToggle={() => setTech(!tech)}>
+        <div className="cols">
+          <div className="col">
+            <ExecutionCard />
+          </div>
+          <div className="col">
+            <ReportsCard />
+          </div>
+        </div>
+      </More>
     </section>
   );
 }

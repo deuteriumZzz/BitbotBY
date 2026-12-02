@@ -275,7 +275,7 @@ function StepBody({ step }: { step: SetupStep }) {
             <div className="honest">
               {Icon.warn}
               <div>
-                <b>Сейчас включён Live — бот торгует реальными деньгами.</b> Вернуть Paper можно в Настройки → Счёт и компьютер.
+                <b>Сейчас включён Live — бот торгует реальными деньгами.</b> Вернуть Paper можно в кабинете → «Обзор».
               </div>
             </div>
           )}

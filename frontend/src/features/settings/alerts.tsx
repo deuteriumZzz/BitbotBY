@@ -1,11 +1,11 @@
-// Настройки → Telegram: уведомления — тихие часы, уровни, cooldown тревог.
+// Кабинет → Уведомления: бот, которому писать, тихие часы, уровни, cooldown тревог.
 
 import { useState } from "react";
 
 import { actions } from "../../store/actions";
 import { useStore } from "../../store";
 import type { ReactNode } from "react";
-import { BellSimpleSlash, CalendarX, ChartLineDown, Lightning, MoonStars, Plug, SignIn, SignOut, Sparkle } from "@phosphor-icons/react";
+import { BellSimpleRinging, BellSimpleSlash, CalendarX, ChartLineDown, Lightning, MoonStars, Plug, SignIn, SignOut, Sparkle } from "@phosphor-icons/react";
 
 import { Seg, Toggle } from "../../components/controls";
 import { IRow } from "../../components/irow";
@@ -38,7 +38,25 @@ const QUIET = [
   ["22-9", "22–09"],
 ] as const;
 
+/** Общий выключатель: в кабинете и в блоке Telegram на схеме — один и тот же. */
+export function NotifyRow({ children }: { children?: ReactNode }) {
+  const on = useStore((s) => cfg<boolean>(s.config, "TELEGRAM_NOTIFY", true));
+  return (
+    <IRow
+      icon={on ? <BellSimpleRinging /> : <BellSimpleSlash />}
+      title="Присылать уведомления"
+      sub={on ? "бот пишет вам в Telegram" : "бот молчит, тревоги тоже не придут"}
+      tone={on ? "ok" : undefined}
+      tip="Выключено — бот не пишет в Telegram совсем. Остаются вход, приглашения и вопрос о сделке, если вы подтверждаете сделки вручную."
+    >
+      {children}
+      <Toggle on={on} label="Присылать уведомления" onChange={(v) => void actions.patchConfig({ TELEGRAM_NOTIFY: v })} />
+    </IRow>
+  );
+}
+
 export function AlertsCard() {
+  const on = useStore((s) => cfg<boolean>(s.config, "TELEGRAM_NOTIFY", true));
   const [freq, setFreq] = useState(false);
   const alerts = useStore((s) => s.alerts);
   const quietUtc = useStore((s) => cfg<string>(s.config, "QUIET_HOURS", ""));
@@ -47,10 +65,12 @@ export function AlertsCard() {
   return (
     <article className="card">
       <div className="card-h">
-        <h2>Бот и уведомления</h2>
+        <h2>Уведомления в Telegram</h2>
         <Q tip="Пауза не даёт одному и тому же уведомлению сыпаться чаще, чем раз в N минут." />
       </div>
       <KeyLine service="telegram" />
+      <NotifyRow />
+      <fieldset className="al-b" disabled={!on}>
       <div className="field">
         <div className="field-h">
           <span>
@@ -100,6 +120,7 @@ export function AlertsCard() {
       <button className="btn" type="button" style={{ marginTop: 8 }} aria-expanded={freq} onClick={() => setFreq(!freq)}>
         {freq ? "Скрыть частоту" : "Настроить частоту"}
       </button>
+      </fieldset>
     </article>
   );
 }

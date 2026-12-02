@@ -25,7 +25,7 @@ export const MARKET: { name: string; rule: string; key?: string }[] = [
   { name: "Google Trends", rule: "> 75 — пик розничного FOMO" },
   { name: "Reddit · CryptoBERT", rule: "настроение постов r/CryptoCurrency", key: "reddit" },
   { name: "Стейблкоины", rule: "запас USDT падает — риск оттока", key: "glassnode" },
-  { name: "Макро-календарь", rule: "FOMC, CPI, NFP рядом", key: "finnhub" },
+  { name: "Макро-календарь", rule: "рядом решение ФРС, инфляция или занятость", key: "finnhub" },
 ];
 
 /** Подключения сигналов, которые добавляются ключом, — в порядке важности для решения. */
@@ -54,7 +54,7 @@ export function SignalsCard() {
       <Keys open={key} setOpen={setKey} only={["Данные и соцсети"]} />
 
       <h3 className="sig-h">
-        Работают сами, без ключей <Q tip="Бесплатные источники (alternative.me, Bybit, Deribit). После решения каждый сдвигает уверенность на ±0.05…0.15, крайние значения сами дают сигнал." />
+        Работают сами, без ключей <Q tip="Бесплатные источники (alternative.me, Bybit, Deribit). После решения каждый сдвигает уверенность на ±5…15%, крайние значения сами дают сигнал." />
       </h3>
       <p className="kf-h">
         {free.length} сигналов рынка{fg ? `, страх и жадность сейчас ${fg.value}` : ""}.

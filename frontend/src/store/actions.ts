@@ -6,6 +6,8 @@ import type {
   AiChainChanges,
   AiState,
   Alert,
+  CoinPick,
+  CoinPicks,
   JobId,
   Position,
   Symbols,
@@ -34,15 +36,15 @@ export const actions = {
       st().say(`Закрыто ${c} ${plural(c, ["позиция", "позиции", "позиций"])}. Бот на паузе.`);
     }),
   restart: () => st().act(() => command("POST", EP.botRestart), "Бот перезапускается…"),
-  runJob: (id: JobId, profile?: string) =>
+  runJob: (id: JobId, profile?: string, choice?: { months: number; coins: number }) =>
     st().act(async () => {
-      await command("POST", EP.job(id), profile ? { profile } : undefined);
-      useStore.setState((s) => ({ jobs: { ...s.jobs, [id]: { running: true, info: { pct: 0 } } } }));
+      await command("POST", EP.job(id), profile ? { profile, ...choice } : undefined);
+      useStore.setState((s) => ({ jobs: { ...s.jobs, [id]: { running: true, info: { pct: 0, profile } } } }));
     }),
   resetConfig: () => st().act(() => api("POST", EP.configReset), "Настройки сброшены к значениям из .env"),
   approveModel: (profile: string) =>
-    st().act(() => command("POST", EP.modelApprove, { profile }), "Модель допущена к paper"),
-  rollbackModel: () => st().act(() => command("POST", EP.modelRollback), "Модель SAC откатана — бот подхватит её в следующем цикле"),
+    st().act(() => command("POST", EP.modelApprove, { profile }), "Модель допущена к Paper"),
+  rollbackModel: (profile: string) => st().act(() => command("POST", EP.modelRollback, { profile }), "Вернулась прежняя модель — бот возьмёт её в следующем цикле"),
   closePosition: (p: Position, fraction = 1) =>
     st().act(
       () => command("POST", EP.positionClose(p.trade_id), { fraction }),
@@ -82,10 +84,22 @@ export const actions = {
     st().act(() => api("POST", EP.profile, { name }).then(() => st().loadState()), "Профиль рынка переключён"),
   setStrategy: (name: string, enabled: boolean) =>
     st().act(() => api("PATCH", EP.strategy(name), { enabled }).then(() => st().loadStrategies())),
+  /** Включить или выключить сразу несколько. */
+  setStrategies: (names: string[], enabled: boolean) =>
+    st().act(() => api("POST", EP.strategiesBulk, { names, enabled }).then(() => st().loadStrategies()), `${enabled ? "Включено" : "Выключено"}: ${names.length}`),
   resetStrategies: () =>
     st().act(() => api("POST", EP.strategiesReset).then(() => st().loadStrategies()), "Основные стратегии включены, экспериментальные выключены"),
   putSymbols: (symbols: Symbols) =>
     st().act(() => api<Symbols>("PUT", EP.symbols, symbols).then((v) => useStore.setState({ symbols: v }))),
+  /** Отбор монет профиля; null — вернуть обычный. Ответ — отбор всех профилей. */
+  putCoins: async (profile: string, pick: CoinPick | null): Promise<CoinPicks | null> => {
+    let out: CoinPicks | null = null;
+    await st().act(
+      () => api<CoinPicks>("PUT", EP.coins, { profile, pick }).then((v) => (out = v)),
+      "Отбор монет сохранён. Заработает со следующего цикла.",
+    );
+    return out;
+  },
   patchAlert: (kind: string, changes: Partial<Alert>) =>
     st().act(() => api("PATCH", EP.alert(kind), changes).then(() => st().loadAlerts())),
   putSecret: (service: string, fields: Record<string, string>, model?: string) =>

@@ -1,9 +1,11 @@
 // Терминал: живые позиции — прогресс к SL/TP, анимация входа с радара.
 
+import { CaretDown } from "@phosphor-icons/react";
+
 import { Coin } from "../../components/coin";
 import { memo, useEffect, useRef, useState, type FormEvent } from "react";
 
-import { arrow, base, fmtN, pct, plainReason, plural, price, priceDecimals, tone, usd } from "../../lib/format";
+import { arrow, base, fmtN, pct, plainReason, plural, price, priceDecimals, tone, usd, share } from "../../lib/format";
 
 import { reducedMotion } from "../../lib/platform";
 import type { OpsStatus, Position } from "../../lib/types";
@@ -12,7 +14,7 @@ import { positionPnl, useStore } from "../../store";
 import { stratName } from "../bots";
 
 import { TraceSteps } from "../trace";
-import { useArm } from "../../components/controls";
+import { Toggle, useArm } from "../../components/controls";
 import { Flash } from "../../components/motion";
 
 // ── Живые позиции ─────────────────────────────────────────────────────────────
@@ -57,12 +59,21 @@ export function reconText(r: NonNullable<OpsStatus["reconcile"]>, now: number): 
         : ["ok", `Сверено с биржей ${mins ? `${mins} мин назад` : "только что"}`];
 }
 
+/** Столько карточек видно сразу; остальные — за строкой «Ещё N», иначе страница превращается в полотно. */
+const FEW = 3;
+
 export function Positions() {
   const positions = useStore((s) => s.positions);
   const list = Object.values(positions);
   const prev = useRef(positions);
   const seen = useRef<Set<string> | null>(null);
   const [leaving, setLeaving] = useState<Leaving[]>([]);
+  const [all, setAll] = useState(false);
+  // Ради одной карточки строку не ставим: она заняла бы почти столько же места.
+  const long = list.length > FEW + 1;
+  const shown = long && !all ? list.slice(0, FEW) : list;
+  const rest = list.slice(FEW);
+  const restPnl = rest.reduce((s, p) => s + positionPnl(p).pnl, 0);
 
   // Закрытая позиция ещё 1.15 с «уходит» с подсветкой результата.
   useEffect(() => {
@@ -96,7 +107,7 @@ export function Positions() {
       </div>
       <ReconcileLine />
       <div className="pos-list">
-        {list.map((p) => (
+        {shown.map((p) => (
           <PositionCard key={p.symbol} p={p} enter={fresh.has(p.symbol)} />
         ))}
         {leaving.map(({ p, pnl }) => (
@@ -129,6 +140,21 @@ export function Positions() {
           </div>
         )}
       </div>
+      {long && (
+        <button className="pos-more" type="button" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? (
+            <b>Свернуть</b>
+          ) : (
+            <>
+              <b>
+                Ещё {rest.length} {plural(rest.length, ["позиция", "позиции", "позиций"])}
+              </b>
+              <span className={`num ${tone(restPnl)}`}>{usd(restPnl)}</span>
+            </>
+          )}
+          <CaretDown weight="bold" aria-hidden="true" />
+        </button>
+      )}
     </article>
   );
 }
@@ -308,7 +334,7 @@ const PositionCard = memo(function PositionCard({ p, enter }: { p: Position; ent
           </b>
           <small>
             {p.strategy
-              ? `${stratName(p.strategy)}${p.confidence ? ` · уверенность ${p.confidence.toFixed(2)}` : ""}`
+              ? `${stratName(p.strategy)}${p.confidence ? ` · уверенность ${share(p.confidence)}` : ""}`
               : `сделка #${p.trade_id ?? "—"}`}
           </small>
         </div>
@@ -339,7 +365,7 @@ const PositionCard = memo(function PositionCard({ p, enter }: { p: Position; ent
       {whyOpen && p.trace?.length ? <TraceSteps steps={p.trace} /> : null}
       <div className="range">
         <span>
-          SL <Flash value={p.sl} text={price(p.sl)} />
+          Стоп <Flash value={p.sl} text={price(p.sl)} />
         </span>
         <div className="track">
           <i
@@ -354,7 +380,7 @@ const PositionCard = memo(function PositionCard({ p, enter }: { p: Position; ent
           <i className="mark" style={{ left: `${mk}%` }} />
         </div>
         <span>
-          TP <Flash value={p.tp} text={price(p.tp)} />
+          Цель <Flash value={p.tp} text={price(p.tp)} />
         </span>
       </div>
       <div className="pos-meta">
@@ -368,6 +394,10 @@ const PositionCard = memo(function PositionCard({ p, enter }: { p: Position; ent
           Размер <b className="num">${fmtN(p.entry * p.qty, 0)}</b>
         </span>
       </div>
+      <div className="pos-trail" title="Стоп-лосс подтягивается за ценой. Выключите, чтобы стоп стоял на месте.">
+        <span>Стоп идёт за ценой</span>
+        <Toggle on={p.trailing !== false} label={`${p.symbol}: стоп идёт за ценой`} disabled={!can} onChange={(trailing) => void run(() => actions.updatePosition(p, { trailing }))} />
+      </div>
       <div className="acts">
         <button
           className={`btn danger ${closeArmed ? "armed" : ""}`}
@@ -378,35 +408,23 @@ const PositionCard = memo(function PositionCard({ p, enter }: { p: Position; ent
           {closeArmed ? "Точно?" : "Закрыть"}
         </button>
         <button
-          className="btn"
-          type="button"
-          aria-pressed={editing}
-          disabled={!can}
-          onClick={() => setEditing(!editing)}
-        >
-          SL / TP
-        </button>
-        <button
-          className="btn"
-          type="button"
-          aria-pressed={p.trailing !== false}
-          disabled={!can}
-          title="Стоп-лосс подтягивается за ценой. Выключите, чтобы стоп стоял на месте."
-          onClick={() =>
-            void run(() =>
-              actions.updatePosition(p, { trailing: p.trailing === false }),
-            )
-          }
-        >
-          Трейлинг
-        </button>
-        <button
           className={`btn ${halfArmed ? "armed" : ""}`}
           type="button"
           disabled={!can}
+          title="Закрыть половину сделки, вторая продолжит работать"
           onClick={() => armHalf() && void run(() => actions.closePosition(p, 0.5))}
         >
-          {halfArmed ? "Точно 50%?" : "Закрыть 50%"}
+          {halfArmed ? "Точно?" : "Закрыть ½"}
+        </button>
+        <button
+          className="btn"
+          type="button"
+          aria-expanded={editing}
+          disabled={!can}
+          title="Изменить стоп-лосс и тейк-профит"
+          onClick={() => setEditing(!editing)}
+        >
+          Стоп и цель
         </button>
       </div>
       {editing && (

@@ -4,9 +4,9 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
-import { CurrencyDollar, Database, Flask, Gavel, Key, Prohibit, SignIn, TelegramLogo } from "@phosphor-icons/react";
+import { Database, Gavel, Key, Prohibit, SignIn, TelegramLogo } from "@phosphor-icons/react";
 
-import { plural } from "../lib/format";
+import { plural, share } from "../lib/format";
 import { reducedMotion } from "../lib/platform";
 import type { BotNode, CycleTrace } from "../lib/types";
 import { actions } from "../store/actions";
@@ -18,10 +18,10 @@ import { Keys, keyIcon } from "./settings/keys";
 import { brandLogo } from "../components/brand";
 import { Icon } from "../components/icon";
 import { Tiles } from "../components/irow";
+import { ModeMark } from "../components/mode";
 import { Q } from "../components/tooltip";
 import { cycleKind } from "./terminal/radar";
 import { MARKET } from "./signals";
-import { scrollWhenReady } from "./terminal";
 
 /** Через какие шаги идёт сделка при этом MODE (как в SignalCombiner). */
 export function route(mode: string): BotNode[] {
@@ -57,6 +57,9 @@ const WIRES: [BotNode, BotNode][] = [
 /** Колонка шага: сколько проводов «пробежать» до него. */
 const COL_OF: Record<BotNode, number> = { scan: 0, strat: 1, ai: 2, sac: 2, risk: 3, order: 4, track: 5 };
 
+/** Высота столбиков на значке порога: слабый, сильный, средний, самый сильный сигнал. */
+const GATE_BARS = [0.36, 0.82, 0.52, 1];
+
 export function PipeCanvas(props: {
   mode: string;
   cycle: CycleTrace | null;
@@ -73,6 +76,8 @@ export function PipeCanvas(props: {
   const chronos = useStore((s) => cfg<boolean>(s.config, "CHRONOS_ENABLED", false));
   const fcName = useStore((s) => FC_NAME[cfg<string>(s.config, "FORECASTER", "chronos")] ?? "Chronos");
   const minConf = useStore((s) => cfg<number>(s.config, paper ? "MIN_SIGNAL_CONFIDENCE_PAPER" : "MIN_SIGNAL_CONFIDENCE", paper ? 0.6 : 0.65));
+  // Оркестратор стоит до AI: сначала отбирает монеты, потом идёт запрос. Без AI в решении его на схеме нет.
+  const orch = useStore((s) => cfg<boolean>(s.config, "AI_ORCHESTRATOR", false)) && (mode === "ai" || mode === "hybrid");
   const f = cycle?.state === "scan" ? cycle.funnel : undefined;
   const mo = useMotion(mode, cycle);
   const tg = useChannels();
@@ -123,7 +128,7 @@ export function PipeCanvas(props: {
     ro.observe(ch);
     els().forEach((el) => el && ro.observe(el));
     return () => ro.disconnect();
-  }, [mode]);
+  }, [mode, orch]);
 
   // ── Прогон цикла: провода по очереди вспыхивают до шага, где монеты остановились ──
   const [run, setRun] = useState<{ k: number; to: number; ok: boolean } | null>(null);
@@ -154,7 +159,7 @@ export function PipeCanvas(props: {
     // Без итога скана (бот ведёт позиции) — тихий фоновый поток из 2 точек, чтобы было видно, что всё живо.
     const dots = !live || dim || st === "bad" ? 0 : n ? Math.min(n, 10) : 2;
     return (
-      <div className={`ch-w${hint ? " hint" : ""}${dim ? " dim" : ""}${live && !n ? " calm" : ""}${st ? ` ${st}` : ""}`}>
+      <div data-w={i} className={`ch-w${hint ? " hint" : ""}${dim ? " dim" : ""}${live && !n ? " calm" : ""}${st ? ` ${st}` : ""}`}>
         <i className="ch-line" aria-hidden="true" />
         {Array.from({ length: dots }, (_, k) => (
           <i key={k} className="ch-p" style={{ animationDelay: `${(-k * 1.8) / dots}s` }} aria-hidden="true" />
@@ -172,7 +177,7 @@ export function PipeCanvas(props: {
 
   return (
     <div className={`ch-wrap${live ? " live" : ""} k-${mo.kind}`} {...mo.attrs} style={{ ["--cyc" as string]: mo.cyc }}>
-      <div className="ch" ref={chRef}>
+      <div className={`ch${orch ? " has-orch" : ""}`} ref={chRef}>
         <DataSource onOpen={onData} d={data} />
         <TelegramSource onOpen={onChannels} ch={tg} />
         {geo && (
@@ -198,7 +203,7 @@ export function PipeCanvas(props: {
           <span className={`ch-ol sw${tg.trade ? " on" : ""}`} style={{ left: geo.bl[0], top: geo.bl[1] }}>
             <Toggle on={tg.on} label="Сделки по постам доверенных каналов в обход решения" onChange={(v) => void actions.patchConfig({ TELEGRAM_TRUSTED_TRADING: v })} />
             <span title="Пост доверенного канала с монетой и направлением сразу открывает сделку — без стратегий и AI. Риск и защиты при этом работают.">
-              в обход · {tg.trusted.length ? `доверенных ${tg.trusted.length}` : "нет доверенных"}
+              сразу в сделку · {tg.trusted.length ? `${tg.trusted.length} ${plural(tg.trusted.length, ["канал", "канала", "каналов"])}` : "нет каналов"}
             </span>
           </span>
         )}
@@ -210,7 +215,14 @@ export function PipeCanvas(props: {
         {node("scan")}
         {wire(0)}
         {node("strat")}
-        {wire(1)}
+        {wire(
+          1,
+          orch && (
+            <button type="button" className="ch-orch" onClick={() => openNode("ai")} aria-label="Оркестратор AI включён" title="Оркестратор AI: из этих монет к AI уходят только те, где разные стратегии согласны. Нажмите — откроется настройка.">
+              {Icon.orch}
+            </button>
+          ),
+        )}
         <div className={`ch-dec m-${mode}`} data-node="decide" role="group" aria-label="Решение">
           {/* Ярлык на кромке, как «15 мин» у Сканера: здесь принимается решение о сделке. */}
           <span className="ch-dec-h">
@@ -226,12 +238,18 @@ export function PipeCanvas(props: {
           <button
             type="button"
             className="ch-gate"
-            onClick={() => (useStore.setState({ riskManual: true }), openNode("risk"), scrollWhenReady("risk-conf"))}
-            title={`Фильтр рынка${chronos && mode === "hybrid" ? ` и прогноз ${fcName}` : ""}: дальше в «Риск», только если уверенность сделки ≥ ${minConf}. Нажмите — откроется порог.`}
-            aria-label={`Порог уверенности ${minConf}`}
+            onClick={() => (useStore.setState({ riskManual: true }), openNode("risk"))}
+            title={`Фильтр рынка${chronos && mode === "hybrid" ? ` и прогноз ${fcName}` : ""}: дальше в «Риск», только если уверенность сделки не ниже ${share(minConf)}. Нажмите — откроется порог.`}
+            aria-label={`Порог уверенности ${share(minConf)}`}
           >
-            <i aria-hidden="true" />
-            <span>≥ {minConf}</span>
+            {/* Столбики — сигналы разной силы, черта — порог: зелёные выше него и проходят, серые нет. */}
+            <i className="gate-bars" style={{ ["--t" as string]: minConf }} aria-hidden="true">
+              {GATE_BARS.map((h) => (
+                <em key={h} className={h >= minConf ? "pass" : ""} style={{ ["--b" as string]: h }} />
+              ))}
+              <u />
+            </i>
+            <span>{share(minConf)}</span>
           </button>,
         )}
         {node("risk")}
@@ -250,17 +268,17 @@ function useChannels() {
   // Бот есть, если ключ сохранён и не отклонён; «не проверен» — тоже есть, просто без галочки.
   const tgStatus = useStore((s) => s.secrets?.find((x) => x.service === "telegram")?.status);
   const bot = tgStatus !== undefined && tgStatus !== "unset" && tgStatus !== "bad";
-  const alerts = useStore((s) => s.alerts);
+  const notify = cfg<boolean>(config, "TELEGRAM_NOTIFY", true);
   const all = chanList(`${cfg(config, "TELEGRAM_SENTIMENT_CHANNELS", "")},${cfg(config, "TELEGRAM_TRUSTED_CHANNELS", "")}`);
   const signed = useStore((s) => Boolean(s.secrets?.find((x) => x.service === "telethon")?.signed_in));
   const trusted = chanList(cfg(config, "TELEGRAM_TRUSTED_CHANNELS", ""));
   const on = cfg<boolean>(config, "TELEGRAM_TRUSTED_TRADING", false);
-  return { signed, trusted, on, bot, tgStatus, alerts, all, trade: on && signed && trusted.length > 0 };
+  return { signed, trusted, on, bot, tgStatus, notify, all, trade: on && signed && trusted.length > 0 };
 }
 
 /** Telegram — источник над «Решением»: бот и уведомления, каналы; провода — сигнал в решение и обход в ордер. */
 function TelegramSource({ onOpen, ch }: { onOpen: () => void; ch: ReturnType<typeof useChannels> }) {
-  const { signed, trusted, bot, tgStatus, alerts, all } = ch;
+  const { signed, trusted, bot, tgStatus, all, notify } = ch;
   const post = useStore((s) => s.trusted);
   // Ник аккаунта из сообщения о входе («Вход выполнен как @name»).
   const account = useStore((s) => /@[\w\d_]+/.exec(s.secrets?.find((x) => x.service === "telethon")?.message ?? "")?.[0] ?? "");
@@ -300,12 +318,7 @@ function TelegramSource({ onOpen, ch }: { onOpen: () => void; ch: ReturnType<typ
               <b>{trusted.length}</b> доверенных
             </span>
           )}
-          <span title="Уведомления бота в Telegram">
-            <b>
-              {alerts.filter((a) => a.enabled).length}/{alerts.length}
-            </b>{" "}
-            уведомл.
-          </span>
+          <span title="Уведомления бота в Telegram">уведомления {notify ? "включены" : "выключены"}</span>
         </span>
         {!bot ? (
           <span className="need">{tgStatus === "bad" ? "бот не работает" : "нужен бот"}</span>
@@ -340,7 +353,7 @@ function useForecast() {
   return { cur, pick };
 }
 
-const FC_TIP = "Прогноз цены сверяет сделку: совпал — уверенность +0.05, против — −0.15.";
+const FC_TIP = "Прогноз цены сверяет сделку: совпал — уверенность +5%, против — −15%.";
 
 function ForecastChip({ mode }: { mode: string }) {
   const { cur, pick } = useForecast();
@@ -415,7 +428,7 @@ function DataSource({ onOpen, d }: { onOpen: () => void; d: ReturnType<typeof us
         ))}
       </span>
       <span className="ch-u">
-        {d.on ? "подсказывают решению" : "ни один не подключён"} · с ключом {d.ok}/{d.items.length}, без ключей ещё {d.free}
+        {d.on ? `работают ${d.ok} из ${d.items.length}, подсказывают решению` : "ключей пока нет"}
       </span>
       <Keys open={key} setOpen={setKey} only={[]} />
     </div>
@@ -441,9 +454,7 @@ function ExchangeSource() {
           <i className={`dot ${dot}`} />
         </span>
         {/* Режим — только значком в углу (подпись есть в шапке): колба — Paper, доллар — Live. */}
-        <em className={`ch-badge ch-mode ${paper ? "paper" : "live"}`} title={paper ? "Paper: сделки виртуальные" : "Live: реальные деньги"} aria-label={paper ? "Paper" : "Live"}>
-          {paper ? <Flask weight="bold" /> : <CurrencyDollar weight="bold" />}
-        </em>
+        <ModeMark paper={paper} />
         <span className={`ch-ex-key ${dot}`} title={ok && last4 ? `Ключ ••••${last4}` : undefined}>
           {!ok && <Key weight="bold" />}
           {text}

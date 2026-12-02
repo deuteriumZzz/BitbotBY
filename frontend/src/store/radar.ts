@@ -79,7 +79,7 @@ function reduceStage(r: Radar, d: Data): Radar {
         ...r,
         guards: r.guards.filter((s) => s !== sym),
         opened: [...r.opened, sym],
-        note: `Открыл ${base(sym)}. SL и TP на бирже.`,
+        note: `Открыл ${base(sym)}. Стоп и цель на бирже.`,
       };
     default:
       return r;

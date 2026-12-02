@@ -1,14 +1,19 @@
-// Вкладка «Настройки»: только то, без чего бот не работает. Всё про поведение бота —
+// Вкладка «Настройки»: защита, компьютер и поиск параметров. Счёт, ключ биржи, уведомления
+// и люди — в кабинете. Всё про поведение бота —
 // в блоках вкладки «Стратегия»; параметры целиком — поиском (Ctrl/⌘ K).
 
 import { useEffect, useState } from "react";
 
 import { type SettingsPane } from "../../lib/where";
 
+import { MagnifyingGlass } from "@phosphor-icons/react";
+
+import { More } from "../../components/more";
 import { useStore } from "../../store";
+import { plural } from "../../lib/format";
+import { OpsCard } from "../bots";
 
 import { ComputerCard } from "./computer";
-import { AccountCard } from "./connections";
 import { Keys } from "./keys";
 import { TelegramPanel } from "./tgpanel";
 import { AllParams } from "./params";
@@ -23,8 +28,13 @@ const goTo = (pane: Pane | "map") => {
 export function Settings() {
   const simple = useStore((s) => s.ui === "simple");
   const jump = useStore((s) => s.paramSearch);
-  // Параметры показываются только по поиску: Ctrl/⌘ K или кнопка внизу.
+  const total = useStore((s) => s.schema.length);
+  // Все параметры — в плашке внизу: раскрывают её, Ctrl/⌘ K или переход из другой вкладки.
   const [params, setParams] = useState(false);
+  const [built, setBuilt] = useState(false);
+  useEffect(() => {
+    if (params) setBuilt(true);
+  }, [params]);
   useEffect(() => {
     if (jump === null) return;
     setParams(true);
@@ -45,18 +55,17 @@ export function Settings() {
         {/* В «Профи» Telegram — блок на схеме; в «Простом» схемы нет, поэтому здесь. */}
         {simple ? (
           <>
-            <div className="col" id="set-acct">
-              <AccountCard />
-              <ComputerCard />
-            </div>
-            <div className="col" id="set-main">
+            <div className="col">
               <TelegramPanel />
+            </div>
+            <div className="col">
+              <ComputerCard />
             </div>
           </>
         ) : (
           <>
             <div className="col" id="set-acct">
-              <AccountCard />
+              <OpsCard />
             </div>
             <div className="col">
               <ComputerCard />
@@ -66,18 +75,9 @@ export function Settings() {
       </div>
       {!simple && (
         <div id="set-all" className="set-params">
-          {params ? (
-            <>
-              <AllParams go={goTo} />
-              <button className="btn" type="button" onClick={() => setParams(false)}>
-                Скрыть параметры
-              </button>
-            </>
-          ) : (
-            <button className="btn" type="button" onClick={() => setParams(true)}>
-              Найти параметр
-            </button>
-          )}
+          <More icon={<MagnifyingGlass weight="bold" />} title="Найти параметр" sub={`${total} ${plural(total, ["настройка", "настройки", "настроек"])} бота, поиск по названию`} open={params} onToggle={() => setParams(!params)}>
+            {built && <AllParams go={goTo} />}
+          </More>
         </div>
       )}
     </section>

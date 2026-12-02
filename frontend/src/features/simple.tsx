@@ -9,7 +9,6 @@ import { templateLine } from "./rules";
 import { mark } from "./trace";
 import { protectionLines } from "../lib/format";
 import { KeysCard, useScoreboard } from "./ai";
-import { UiSwitchRow } from "./uimode";
 
 export function BotSimple() {
   const c = useStore((s) => s.config);
@@ -25,7 +24,6 @@ export function BotSimple() {
   const when = cycle ? new Date(cycle.at * 1000).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) : "";
   return (
     <section className="view enter simple" aria-label="Бот">
-      <UiSwitchRow />
       <WhatCard />
       <RiskCard simple />
       <article className="card">

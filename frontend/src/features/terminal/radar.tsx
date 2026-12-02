@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { arrow, base, plural } from "../../lib/format";
+import { arrow, base, plural, share } from "../../lib/format";
 
 import { reducedMotion } from "../../lib/platform";
 import { positionPnl, useStore, type Store } from "../../store";
@@ -292,7 +292,7 @@ export function Radar() {
                     <span>{base(s)}</span>
                     <i>
                       {sig
-                        ? `${sig.side === "long" ? "L" : "S"} ${sig.confidence?.toFixed(2).slice(1) ?? ""}`
+                        ? `${sig.side === "long" ? "L" : "S"} ${sig.confidence != null ? share(sig.confidence) : ""}`
                         : ""}
                     </i>
                   </div>

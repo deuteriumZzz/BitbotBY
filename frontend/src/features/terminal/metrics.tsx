@@ -25,7 +25,7 @@ export function MetricsCard() {
       <div className="tile">
         <div className="t-h">
           <span>Доля прибыльных</span>
-          <Q tip="Win rate — сколько сделок закрылись в плюс. 40% — нормально, если прибыльные сделки крупнее убыточных." />
+          <Q tip="Сколько сделок закрылись в плюс. 40% — нормально, если прибыльные сделки крупнее убыточных." />
         </div>
         <div className="v">
           {m.win_rate === null ? (

@@ -1,20 +1,23 @@
 // Карточки вкладки «Бот»: что торговать, стратегии, режим риска, тонкая настройка, открытие сделок.
 // По узлам конвейера их раскладывает features/pipeline.tsx.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { fmtN, opsSummary, plural, readinessReason } from "../lib/format";
+import { fmtN, opsSummary, plural, readinessReason, share } from "../lib/format";
 import type { ConfigValues, RiskPreset, SettingDef, Strategy } from "../lib/types";
 import { actions } from "../store/actions";
 import { useStore } from "../store";
-import { ArrowsClockwise, ShieldCheck, CheckCircle, Crosshair, CurrencyBtc, Fire, HandTap, Lightning, Rocket, SkipForward, Target } from "@phosphor-icons/react";
+import { ArrowsClockwise, Binoculars, Broadcast, Broom, CheckSquare, Database, Funnel, HandCoins, ListChecks, Notebook, ShieldCheck, Square, SlidersHorizontal, CheckCircle, Crosshair, CurrencyBtc, Fire, HandTap, Lightning, LinkSimple, Rocket, SkipForward, Target, Waves } from "@phosphor-icons/react";
 
 import { Seg, Toggle } from "../components/controls";
 import { IRow, Tiles } from "../components/irow";
+import { More } from "../components/more";
+import { ModeMark, ModePick } from "../components/mode";
 import { strategyIcon } from "./strategyIcon";
 import { Icon } from "../components/icon";
-import { Q } from "../components/tooltip";
-import { ParamList } from "./params";
+import { Q, hideTip, showTip } from "../components/tooltip";
+import { STRATEGY_INFO } from "./strategyInfo";
+import { ParamInput, ParamList } from "./params";
 import { templateValues } from "./rules";
 
 export const STRATEGY_NAME: Record<string, string> = {
@@ -181,7 +184,7 @@ function useDebouncedPatch<T>(server: T, key: string, toServer: (v: T) => unknow
 }
 
 /**
- * Единственное место, где меняются сделки одновременно, риск на сделку и плечо.
+ * Единственное место, где меняются сделки одновременно, размер сделки и плечо.
  * «Уменьшать при просадке» — в «Правилах защиты» (пресет ставит и его).
  */
 /** simple — режим «Простой»: только пресеты, без ручной настройки. */
@@ -191,56 +194,119 @@ const LEV: Record<string, string[]> = {
   volatility: ["LEVERAGE_MIN", "LEVERAGE_MAX", "LEVERAGE_TARGET_RISK"],
   full: ["LEVERAGE_MIN", "LEVERAGE_MAX", "LEVERAGE_TARGET_RISK", "LEVERAGE_DD_THRESHOLD"],
 };
-const CONF = ["MIN_SIGNAL_CONFIDENCE", "MIN_SIGNAL_CONFIDENCE_PAPER"];
-const FILTERS = ["MAX_CORRELATION", "MAX_CORRELATION_PAPER", "CORRELATION_WINDOW", "MAX_SPREAD_PCT", "MAX_POSITION_SIZE"];
+const LIVE_SHARES = [5, 25, 50, 100];
+const FILTERS = ["CORRELATION_WINDOW", "MAX_SPREAD_PCT", "MAX_POSITION_SIZE"];
 const KILL = ["LIVE_ALPHA_KILL_ENABLED", "LIVE_ALPHA_KILL_MIN_TRADES", "LIVE_ALPHA_KILL_EV_THRESHOLD"];
 
-/** Что из защиты и наблюдения включено; только показ, переключается через .env/конфиг бота. */
+const OPS_ICON: Record<string, ReactNode> = {
+  DATA_QUALITY_GATE: <Funnel />,
+  DB_BACKUP_ENABLED: <Database />,
+  WS_SHADOW_ENABLED: <Broadcast />,
+  RISK_GATE_SHADOW: <Binoculars />,
+  AI_SANITIZE_PROMPT: <Broom />,
+  AI_STRICT_VALIDATION: <ListChecks />,
+  AI_RAG_CONTEXT: <Notebook />,
+  FUNDING_IN_PNL: <HandCoins />,
+};
+
+/** Что защищает бота и смотрит за ним: каждую функцию можно включить и выключить. */
 export function OpsCard() {
   const ops = useStore((s) => s.opsStatus);
-  if (!ops) {
-    return (
-      <article className="card">
-        <div className="card-h">
-          <h2>
-            <ShieldCheck className="h-ico" />
-            Защита и наблюдение
-          </h2>
-        </div>
-        <p className="note-soon">Бот ещё не прислал статус — появится после первого цикла.</p>
-      </article>
-    );
-  }
-  const v = opsSummary(ops);
+  const config = useStore((s) => s.config);
+  const resume = cfg<boolean>(config, "AUTO_RESUME", false);
+  const aiReady = useStore((s) => Boolean(s.ai?.providers.some((p) => p.usable)));
+  const paper = useStore((s) => s.bot?.paper ?? true);
+  // Нажатие видно сразу (значение настройки), подробности бот пришлёт следом.
+  const v = ops && opsSummary({ ...ops, flags: Object.fromEntries(Object.entries(ops.flags).map(([k, on]) => [k, k in config ? cfg<boolean>(config, k, on) : on])) }, aiReady);
   return (
     <article className="card">
       <div className="card-h">
         <h2>
-            <ShieldCheck className="h-ico" />
-            Защита и наблюдение
-          </h2>
-        <span className="pill">{ops.mode === "paper" ? "Paper" : "Live"}</span>
+          <ShieldCheck className="h-ico" />
+          Защита и наблюдение
+        </h2>
+        <Q tip="Что проверяет сделки и смотрит за ботом. Включается и выключается сразу, без перезапуска." />
+        <ModeMark paper={paper} />
       </div>
-      {v.emergency > 0 && (
-        <div className="honest">
-          {Icon.warn}
-          <div>
-            <b>Аварийный режим, уровень {v.emergency}.</b> Новые сделки ограничены.
-          </div>
-        </div>
+      <IRow
+        icon={<ArrowsClockwise />}
+        title="Продолжать после сбоя"
+        tip="Бот упал и поднялся сам. Включено — торгует дальше. Выключено — ждёт кнопки «Запустить». Упал больше трёх раз за час — ждёт в любом случае. После включения компьютера или сервера бот ждёт кнопки всегда."
+        tone={resume ? "ok" : undefined}
+        off={!resume}
+      >
+        <Toggle on={resume} label="Продолжать после сбоя" onChange={(on) => void actions.patchConfig({ AUTO_RESUME: on })} />
+      </IRow>
+      {!v ? (
+        <p className="note-soon">Бот ещё не прислал статус — появится после первого цикла.</p>
+      ) : (
+        <>
+          {v.emergency > 0 && (
+            <div className="honest">
+              {Icon.warn}
+              <div>
+                <b>Аварийный режим, уровень {v.emergency}.</b> Новые сделки ограничены.
+              </div>
+            </div>
+          )}
+          {v.lines.map((l) => (
+            <IRow key={l.key} icon={OPS_ICON[l.key]} title={l.label} tip={l.hint} sub={l.sub || undefined} off={l.state === "off"} tone={l.alarm ? "bad" : l.state === "ok" ? "ok" : undefined}>
+              <Toggle on={l.state !== "off"} label={l.label} onChange={(v) => void actions.patchConfig({ [l.key]: v })} />
+            </IRow>
+          ))}
+        </>
       )}
-      {v.flags.map((f) => (
-        <div className="row-tgl" key={f.key}>
-          <span>
-            {f.label} <Q tip={f.hint} />
-          </span>
-          <span className="pill">{f.on ? "включено" : "выключено"}</span>
-        </div>
-      ))}
-      {v.ws && <p className={v.wsAlarm ? "honest" : "note-soon"}>WS-поток: {v.ws}</p>}
-      {v.backup && <p className={v.backupAlarm ? "honest" : "note-soon"}>База сделок: {v.backup}</p>}
-      <p className="note-soon">Версия промпта AI: {ops.prompt_version}</p>
     </article>
+  );
+}
+
+const signed = (v: number) => `${v < 0 ? "−" : "+"}$${fmtN(Math.abs(v), 0)}`;
+
+/** Порог уверенности и похожесть монет: у Paper и Live свои числа, переключатель показывает нужные. */
+function EntryFilters({ paperNow }: { paperNow: boolean }) {
+  const [paper, setPaper] = useState(paperNow);
+  useEffect(() => setPaper(paperNow), [paperNow]);
+  const c = useStore((s) => s.config);
+  const schema = useStore((s) => s.schema);
+  const def = (key: string) => schema.find((d) => d.key === (paper ? `${key}_PAPER` : key));
+  const conf = def("MIN_SIGNAL_CONFIDENCE");
+  const corr = def("MAX_CORRELATION");
+  const corrNow = corr ? cfg<number>(c, corr.key, Number(corr.default)) : 0;
+  const who = paper ? "Paper" : "Live";
+  return (
+    <div className="field" id="risk-conf">
+      <div className="field-h">
+        <span>
+          Фильтры входа <Q tip="Бот пропускает сделку, если сигнал недостаточно уверен, монета слишком похожа на уже открытые, спред широкий или позиция слишком крупная. У Paper и Live свои пороги." />
+        </span>
+        <ModePick paper={paper} now={paperNow} onChange={setPaper} label="Чьи пороги показать" />
+      </div>
+      <div className="entry-f" key={who}>
+        {conf && (
+          <IRow
+            icon={Icon.gate}
+            title="Уверенность в сигнале"
+            tip="Насколько бот должен быть уверен в сделке, чтобы войти. Выше — сделок меньше, но они надёжнее по оценке самого бота. Меняется сразу."
+            sub={`входить, если не ниже ${share(cfg<number>(c, conf.key, Number(conf.default)))}`}
+          >
+            <ParamInput d={conf} label={`Мин. уверенность сигнала, ${who}`} />
+          </IRow>
+        )}
+        {corr && (
+          <IRow
+            icon={<LinkSimple />}
+            title="Похожесть на открытые"
+            tip="Монеты, которые ходят вместе, — это одна и та же ставка. Бот не откроет новую, если её движение похоже на уже открытую сильнее порога. Заработает после перезапуска бота."
+            off={!corrNow}
+            sub={corrNow ? `пропускать, если похожа больше чем на ${share(corrNow)} ↻` : "фильтр выключен ↻"}
+          >
+            {corrNow > 0 && <ParamInput d={corr} label={`Макс. похожесть, ${who}`} />}
+            <Toggle on={corrNow > 0} label={`Фильтр похожих монет, ${who}`} onChange={(on) => void actions.patchConfig({ [corr.key]: on ? Number(corr.default) : 0 })} />
+          </IRow>
+        )}
+      </div>
+      <ParamList keys={FILTERS} />
+    </div>
   );
 }
 
@@ -251,23 +317,32 @@ export function RiskCard({ simple = false }: { simple?: boolean }) {
   const balance = useStore((s) => s.balance);
   const paper = useStore((s) => s.bot?.paper ?? true);
   const active = presetOf(c, presets);
-  const [open, setOpen] = useState(false);
-  const manual = !simple && (open || (active === undefined && Object.keys(presets).length > 0));
+  // Пока не трогали, раскрыто только у «Своих настроек»; дальше решает нажатие.
+  const [open, setOpen] = useState<boolean | null>(null);
+  const manual = open ?? (active === undefined && Object.keys(presets).length > 0);
   const spot = cfg<string>(c, "MARKET_TYPE", "linear") === "spot";
   const lev = cfg<LevMode>(c, "LEVERAGE_MODE", "volatility");
   const lever = levText(c, spot);
-  const corr = paper ? "MAX_CORRELATION_PAPER" : "MAX_CORRELATION";
-  const conf = paper ? "MIN_SIGNAL_CONFIDENCE_PAPER" : "MIN_SIGNAL_CONFIDENCE";
   const jump = useStore((s) => s.riskManual);
   useEffect(() => {
     if (!jump) return;
     setOpen(true);
     useStore.setState({ riskManual: false });
+    // Место известно, только когда плашка раскрылась. Нужная строка подсвечивается: рядом есть похожие.
+    setTimeout(() => {
+      const box = document.getElementById("risk-conf");
+      box?.scrollIntoView({ behavior: "smooth", block: "start" });
+      const row = box?.querySelector(".irow");
+      row?.classList.add("here");
+      setTimeout(() => row?.classList.remove("here"), 2400);
+    }, 380);
   }, [jump]);
   const kill = cfg<boolean>(c, "LIVE_ALPHA_KILL_ENABLED", true);
   const [risk, setRisk] = useDebouncedPatch(+(cfg(c, "RISK_PER_TRADE", 0.02) * 100).toFixed(2), "RISK_PER_TRADE", (v) => +(v / 100).toFixed(4));
   const [slots, setSlots] = useDebouncedPatch(cfg(c, "MAX_POSITIONS", 3), "MAX_POSITIONS");
   const one = (balance * risk) / 100;
+  const liveShare = Math.round(cfg(c, "LIVE_CAPITAL_SHARE", 1) * 100);
+  const stress = useStore((s) => s.opsStatus?.stress ?? null);
   return (
     <article className="card">
       <div className="card-h">
@@ -289,7 +364,7 @@ export function RiskCard({ simple = false }: { simple?: boolean }) {
                     <dd>{p.MAX_POSITIONS}</dd>
                   </div>
                   <div>
-                    <dt>Риск на сделку</dt>
+                    <dt>Размер сделки</dt>
                     <dd>{+(p.RISK_PER_TRADE * 100).toFixed(2)}%</dd>
                   </div>
                   <div>
@@ -304,26 +379,37 @@ export function RiskCard({ simple = false }: { simple?: boolean }) {
         })}
       </div>
       <p className="preview">
-        При балансе <b>${fmtN(balance, 0)}</b> одна сделка рискует до <b>${fmtN(one, 0)}</b>. Открыто может быть до <b>{slots}</b>{" "}
-        {plural(slots, ["сделки", "сделок", "сделок"])} сразу — в худшем случае до <b>${fmtN(one * slots, 0)}</b>.
+        При балансе <b>${fmtN(balance, 0)}</b> бот вложит в одну сделку до <b>${fmtN(one, 0)}</b>. Открыто может быть до <b>{slots}</b>{" "}
+        {plural(slots, ["сделки", "сделок", "сделок"])} сразу, всего до <b>${fmtN(one * slots, 0)}</b>.{" "}
+        <Q tip={`Это вложенная сумма, а не убыток. Убыток зависит от стопа: сделка на $${fmtN(one, 0)} со стопом в 5% потеряет около $${fmtN(one * 0.05, one < 200 ? 1 : 0)} плюс комиссию.`} />
       </p>
-      {!simple && (
-        <button className="btn disclose" type="button" aria-expanded={manual} onClick={() => setOpen(!manual)}>
-          {manual ? "Скрыть ручную настройку ▴" : "Настроить вручную ▾"}
-        </button>
+      {stress && stress.n > 0 && (
+        <IRow
+          icon={<Waves />}
+          title="Если BTC резко сдвинется на 20%"
+          tip="Оценка по открытым сейчас сделкам: в обвал монеты ходят вместе, поэтому каждая считается не спокойнее BTC. Стоп-лоссы не учтены — на резком движении цена их проскакивает. Предел задаётся ниже, в «Правилах защиты»."
+          sub={stress.loss_pct > 0 ? `хуже всего ${stress.down < stress.up ? "падение" : "рост"}: счёт потеряет ${share(stress.loss_pct)}` : "открытые сделки уравновешены"}
+          tone={stress.loss_pct >= 0.1 ? "warn" : undefined}
+        >
+          <span className="stress-v num">
+            <i className={stress.down < 0 ? "down" : "up"}>↓ {signed(stress.down)}</i>
+            <i className={stress.up < 0 ? "down" : "up"}>↑ {signed(stress.up)}</i>
+          </span>
+        </IRow>
       )}
-      {manual && (
+      {!simple && (
+        <More icon={<SlidersHorizontal />} title="Ручная настройка" sub="размер сделки, плечо, фильтры входа, отключение убыточных стратегий" open={manual} onToggle={() => setOpen(!manual)}>
         <div className="manual">
           <div className="field">
             <div className="field-h">
               <span>
-                Риск на сделку <Q tip="Какую долю баланса бот готов потерять, если сделка закроется по стоп-лоссу. Размер позиции бот считает сам." />
+                Размер сделки <Q tip="Какую долю баланса бот вкладывает в одну сделку. Это потолок: при просадке или слабой статистике сделка бывает меньше. Меняется сразу, для новых сделок." />
               </span>
               <output className="num">
                 {risk}% · ${fmtN(one, 0)}
               </output>
             </div>
-            <input type="range" min="0.5" max="5" step="0.5" value={risk} aria-label="Риск на сделку, %" onChange={(e) => setRisk(+e.target.value)} />
+            <input type="range" min="0.5" max="5" step="0.5" value={risk} aria-label="Размер сделки, % баланса" onChange={(e) => setRisk(+e.target.value)} />
             <div className="quick">
               {[1, 2, 4].map((v) => (
                 <button key={v} className="btn" type="button" aria-pressed={risk === v} onClick={() => setRisk(v)}>
@@ -335,8 +421,18 @@ export function RiskCard({ simple = false }: { simple?: boolean }) {
           <div className="field">
             <div className="field-h">
               <span>
+                Доля счёта в Live{" "}
+                <Q tip="Сколько реального счёта отдать боту: размер сделок считается от этой доли, остальное он не трогает. Начните с 5%, прибавляйте, когда увидите результат. Если сделка выйдет меньше минимума Bybit (около $5), она не откроется. В Paper не действует, меняется сразу." />
+              </span>
+              {paper && <output className="num dim">сейчас Paper</output>}
+            </div>
+            <Seg className="full" label="Доля счёта в Live" value={liveShare} options={LIVE_SHARES.map((v) => [v, `${v}%`] as const)} onChange={(v) => void actions.patchConfig({ LIVE_CAPITAL_SHARE: v / 100 })} />
+          </div>
+          <div className="field">
+            <div className="field-h">
+              <span>
                 Сделок одновременно{" "}
-                <Q tip="Когда все места заняты, бот перестаёт искать новые сделки и только следит за открытыми. Так он экономит AI-запросы." />
+                <Q tip="Когда все места заняты, бот перестаёт искать новые сделки и только следит за открытыми. Так он экономит AI-запросы. В Paper можно поставить 15: статистика копится быстрее." />
               </span>
               <span className="stepper">
                 <button className="btn" type="button" aria-label="Меньше" disabled={slots <= 1} onClick={() => setSlots(slots - 1)}>
@@ -348,13 +444,6 @@ export function RiskCard({ simple = false }: { simple?: boolean }) {
                 </button>
               </span>
             </div>
-            {paper && (
-              <div className="quick">
-                <button className="btn" type="button" aria-pressed={slots === 15} onClick={() => setSlots(15)}>
-                  15 — больше статистики в Paper
-                </button>
-              </div>
-            )}
           </div>
           <div className="field">
             <div className="field-h">
@@ -376,15 +465,7 @@ export function RiskCard({ simple = false }: { simple?: boolean }) {
             />
             {spot ? <p>На споте плеча и шортов нет.</p> : <ParamList keys={LEV[lev] ?? LEV.volatility} />}
           </div>
-          <div className="field" id="risk-conf">
-            <div className="field-h">
-              <span>
-                Фильтры входа{" "}
-                <Q tip="Не входить, если уверенность сделки ниже порога, монета слишком похожа на уже открытые, спред широкий или позиция слишком крупная. Порог уверенности меняется сразу." />
-              </span>
-            </div>
-            <ParamList keys={[conf, ...CONF.filter((k) => k !== conf), corr, ...FILTERS.filter((k) => k !== corr)]} mark={[conf, corr]} />
-          </div>
+          <EntryFilters paperNow={paper} />
           <div className="field">
             <div className="field-h">
               <span>
@@ -399,6 +480,7 @@ export function RiskCard({ simple = false }: { simple?: boolean }) {
             при просадке — в «Правилах защиты».
           </p>
         </div>
+        </More>
       )}
     </article>
   );
@@ -537,9 +619,9 @@ export function WhatCard() {
         <Tiles
           value={profile}
           options={[
-            ["bluechip", "Блючипы", <CurrencyBtc />, "BTC, ETH, SOL"],
-            ["altcoin", "Альткоины", <Rocket />, "больше сигналов"],
-            ["meme", "Мемкоины", <Fire />, "самый риск"],
+            ["bluechip", "Блючипы", <CurrencyBtc />, "крупнейшие монеты"],
+            ["altcoin", "Альткоины", <Rocket />, "все остальные"],
+            ["meme", "Мемкоины", <Fire />, "только мемы"],
           ]}
           onChange={(v) => void actions.setProfile(v)}
           label="Профиль рынка"
@@ -563,7 +645,7 @@ const MODE_ROLE: Record<string, { title: string; text: string }> = {
   },
   hybrid: {
     title: "Запасные стратегии и подсказки для AI",
-    text: "Сделку открывают, когда AI и нейросеть SAC согласны. Включённые стратегии AI видит как подсказку, а нейросеть их не использует вовсе.",
+    text: "Сделку решает AI, а когда нейросеть SAC докажет, что точнее, — вместе с ней. Включённые стратегии AI видит как подсказку, а нейросеть их не использует вовсе.",
   },
   dqn: {
     title: "Запасные стратегии",
@@ -571,17 +653,39 @@ const MODE_ROLE: Record<string, { title: string; text: string }> = {
   },
 };
 
-/** Цифры бэктеста и live одной строкой — для подсказки при наведении. */
-const stratTip = (s: Strategy): string => {
+/** Цифры бэктеста и live — низ подсказки. */
+const stratNums = (s: Strategy): string => {
   const bt = s.backtest;
   const parts = [
-    bt?.trades ? `бэктест: прибыльных ${fmtN(bt.win_rate * 100, 1)}%, сделок ${fmtN(bt.trades, 0)}, Sharpe ${bt.sharpe.toFixed(3)}` : "бэктеста нет",
-    s.live ? `live: ${fmtN(s.live.win_rate * 100, 1)}%, сделок ${s.live.trades}, EV ${s.live.ev.toFixed(2)}` : "",
-    s.markets === "futures" ? "только фьючерсы" : "спот и фьючерсы",
-    s.experimental ? "экспериментальная, без доказанного преимущества" : "",
+    bt?.trades ? `бэктест: в плюс ${fmtN(bt.win_rate * 100, 0)}%, сделок ${fmtN(bt.trades, 0)}, Sharpe ${bt.sharpe.toFixed(2)}` : "бэктеста нет",
+    s.live ? `у вас: в плюс ${fmtN(s.live.win_rate * 100, 0)}%, сделок ${s.live.trades}` : "",
+    s.markets === "futures" ? "только фьючерсы" : "",
   ];
   return parts.filter(Boolean).join(" · ");
 };
+
+/** Подсказка стратегии: откуда взялась, как считает и что показала. */
+function StratTip({ s }: { s: Strategy }) {
+  const [from, how] = STRATEGY_INFO[s.name] ?? ["", ""];
+  return (
+    <span className="st-tip">
+      <b>{stratName(s.name)}</b>
+      {how && (
+        <span>
+          <i>Как считает</i>
+          {how}
+        </span>
+      )}
+      {from && (
+        <span>
+          <i>Откуда</i>
+          {from}
+        </span>
+      )}
+      <small>{stratNums(s)}</small>
+    </span>
+  );
+}
 
 /** Стратегии: список включённых; любую из остальных находит поиск. Цифры — в подсказке строки. */
 export function StrategiesCard() {
@@ -600,6 +704,8 @@ export function StrategiesCard() {
   const rows = (needle ? strategies.filter((s) => stratName(s.name).toLowerCase().includes(needle) || s.name.includes(needle)) : showAll ? strategies : strategies.filter((s) => s.enabled)).sort(
     (a, b) => Number(b.enabled) - Number(a.enabled) || (b.backtest?.sharpe ?? -9) - (a.backtest?.sharpe ?? -9),
   );
+  // «Все» — это все стратегии рынка; при поиске — только найденные.
+  const target = needle ? rows : strategies;
   const on = strategies.filter((s) => s.enabled).length;
   const tested = strategies.filter((s) => s.backtest && s.backtest.trades > 0);
   const edge = tested.filter((s) => s.backtest!.trades >= 100 && s.backtest!.sharpe > 0);
@@ -652,7 +758,20 @@ export function StrategiesCard() {
         aria-label="Найти стратегию"
         autoComplete="off"
       />
-      {/* Плитки: значок типа стратегии и название; клик включает и выключает. Цифры бэктеста — в подсказке. */}
+      <div className="btn-row st-all">
+        <button className="btn" type="button" disabled={!target.some((s) => !s.enabled)} onClick={() => void actions.setStrategies(target.filter((s) => !s.enabled).map((s) => s.name), true)}>
+          <CheckSquare />
+          {needle ? "Выделить найденные" : "Выделить все"}
+        </button>
+        <button className="btn" type="button" disabled={!target.some((s) => s.enabled)} onClick={() => void actions.setStrategies(target.filter((s) => s.enabled).map((s) => s.name), false)}>
+          <Square />
+          {needle ? "Снять найденные" : "Снять все"}
+        </button>
+        <button className="btn" type="button" title="Включить основные стратегии, экспериментальные выключить" onClick={() => void actions.resetStrategies()}>
+          Только основные
+        </button>
+      </div>
+      {/* Плитки: значок типа стратегии и название; клик включает и выключает. Откуда она и как считает — в подсказке. */}
       <div className="st-grid" role="group" aria-label="Стратегии">
         {rows.map((s) => {
           const bt = s.backtest;
@@ -663,7 +782,11 @@ export function StrategiesCard() {
               type="button"
               className={`st-tile${s.enabled ? " on" : ""}`}
               aria-pressed={s.enabled}
-              title={`${stratName(s.name)} — ${s.enabled ? "включена, нажмите, чтобы выключить" : "выключена, нажмите, чтобы включить"}. ${stratTip(s)}`}
+              aria-description={(STRATEGY_INFO[s.name] ?? []).join(" ")}
+              onPointerEnter={(e) => e.pointerType === "mouse" && showTip(<StratTip s={s} />, e.currentTarget.getBoundingClientRect(), e.currentTarget)}
+              onPointerLeave={hideTip}
+              onFocus={(e) => e.currentTarget.matches(":focus-visible") && showTip(<StratTip s={s} />, e.currentTarget.getBoundingClientRect(), e.currentTarget)}
+              onBlur={hideTip}
               onClick={() => void actions.setStrategy(s.name, !s.enabled)}
             >
               <span className="st-ico" aria-hidden="true">
@@ -677,11 +800,6 @@ export function StrategiesCard() {
         })}
         {!rows.length && <p className="empty">{needle ? "Ничего не нашлось." : "Ни одной включённой стратегии."}</p>}
       </div>
-      {strategies.filter((s) => !s.experimental).some((s) => !s.enabled) && (
-        <button className="btn" type="button" style={{ marginTop: 8 }} title="Включить основные стратегии; экспериментальные останутся выключенными" onClick={() => void actions.resetStrategies()}>
-          Включить основные
-        </button>
-      )}
     </article>
   );
 }

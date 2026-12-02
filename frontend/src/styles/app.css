@@ -137,7 +137,6 @@ select.sel{background:var(--bg);color:var(--ink);border:1px solid var(--line-ui)
 .ai-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
 .ai-list li{display:flex;align-items:flex-start;gap:10px}
 .ai-list .ai-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
-.ai-list .ai-model .sel{max-width:100%}
 .ai-list .ai-off{opacity:.85}
 .pos{background:var(--panel-2);border:1px solid var(--line);border-radius:var(--r);padding:12px;display:flex;flex-direction:column;gap:10px;overflow:hidden;position:relative;flex:none}
 .pos-h{display:flex;align-items:center;gap:10px;min-width:0}
@@ -1034,10 +1033,7 @@ details.extra[open]>.card{animation:viewin .28s var(--ease-mech)}
 .simple-strip .res.ok i{color:var(--up)}
 .simple-strip .res.bad i{color:var(--down)}
 .simple-more{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.topbar .uimode{display:none;flex:none}
 .uimode button{min-height:32px;padding:0 10px;font-size:12px}
-.view-mode{display:flex;justify-content:flex-end;margin-bottom:10px}
-@container dev (min-width:900px){.topbar .uimode{display:flex;order:4}.view-mode{display:none}}
 
 /* Компьютер с ботом: флаги лаунчера и команды (Настройки → Основное) */
 .machine{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
@@ -1072,7 +1068,6 @@ details.extra[open]>.card{animation:viewin .28s var(--ease-mech)}
 .guards-off details{margin-top:8px}
 .guards-off summary{cursor:pointer;color:var(--brand-ink);min-height:32px;display:flex;align-items:center}
 .guards-off ul{margin:4px 0 8px;padding-left:18px}
-.btn.disclose{align-self:flex-start;margin-top:12px}
 .manual{margin-top:12px;padding-top:12px;border-top:1px solid var(--line-soft)}
 .pos-why-more{color:var(--brand-ink)}
 .pipe-node:hover{border-color:var(--line-ui)}
@@ -1438,7 +1433,6 @@ button.cm-node:focus-visible{outline:2px solid var(--c-ink);outline-offset:2px}
 .learn-alpha .job.bad::before{content:"✕";border-color:var(--c-down);color:var(--c-down)}
 .learn-alpha .job.run::before{border-color:var(--c-run);color:var(--c-run);animation:lp-pulse 1.6s var(--ease-out) infinite}
 .learn-model{background:radial-gradient(420px 200px at 100% 0%,color-mix(in oklab,var(--c-run) 8%,transparent),transparent 70%),linear-gradient(180deg,var(--c-sheen),transparent 96px),var(--c-s1)}
-.learn .job.run{background:linear-gradient(90deg,color-mix(in oklab,var(--c-run) 6%,transparent),transparent 60%)}
 @container dev (max-width:699px){
   .learn-hero{grid-template-columns:minmax(0,1fr) auto;padding:18px}
   .learn-hero h2{font-size:21px}
@@ -1663,8 +1657,6 @@ small.hr-act,.hr-act small{font-size:12px;color:var(--c-ink3);line-height:1.45}
 .topbar .bell{margin-left:auto}
 /* Выпадающие списки: своя стрелка с отступом вместо системной, прилипшей к краю */
 select.sel{appearance:none;-webkit-appearance:none;padding-right:34px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%238b919c' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;background-size:12px;text-overflow:ellipsis}
-/* Модели AI — одной ширины, а не по длине названия */
-.ai-list .ai-model .sel{width:100%}
 /* Ленты на «Обзоре» больше нет — позиции занимают всю ширину */
 @container dev (min-width:900px){ .term>.positions{grid-column:1/-1} }
 
@@ -1714,32 +1706,33 @@ select.sel{appearance:none;-webkit-appearance:none;padding-right:34px;background
 .jr-cell.jr-why{white-space:normal;line-height:1.3}
 .jr-coin b{min-width:0;overflow:hidden;text-overflow:ellipsis}
 
-/* ── Терминал: радар · график · баланс, ниже панель «Позиции / Журнал сделок» ── */
-.term-side{display:flex;flex-direction:column;gap:12px;min-width:0}
-.term-side>.card,.term-side>article{margin:0}
+.feed ul{max-height:260px}
+/* ── Терминал по важности: баланс и «Что делает бот» · позиции и журнал · график и фон рынка · радар ── */
 .term-dock{grid-column:1/-1;display:flex;flex-direction:column;gap:12px;min-width:0}
 .term-dock>.positions{margin:0}
 .jr-list>.cols{margin:0}
-.jr-an{display:flex;flex-direction:column;gap:12px}
-@media (min-width:1100px){.jr-an{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}.jr-an>.jr-sum{grid-column:1/-1}}
 @container dev (min-width:900px){
-  /* Первый экран: радар и баланс рядом, график под ними на всю ширину, ниже позиции и журнал. */
-  /* Справа одной колонкой: баланс, «Что делает бот», фон рынка; слева радар и график. */
-  .term:has(>.radar){grid-template-rows:auto auto minmax(0,1fr)}
-  .term>.radar{grid-column:1/9;order:1}
-  .term>.term-side{grid-column:9/13;grid-row:span 2;order:1}
-  .term>.chart{grid-column:1/9;order:2}
-  .term.simple>.term-side{grid-column:1/-1;grid-row:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
-  .term>.term-dock{order:3}
+  .term>*{order:0}
+  .term>.hero,.term>.chart{grid-column:1/9}
+  .term>.feed,.term>.pulse{grid-column:9/13}
+  /* Лента прокручивается внутри и не растягивает соседний «Баланс». */
+  .term>.feed{display:flex;flex-direction:column}
+  .term>.feed>ul{flex:1 1 0;min-height:130px;max-height:none}
+  .term>.radar{grid-column:1/-1;order:0}
+  .term>.chart,.term>.pulse{order:0}
+  /* «Простой» — одна колонка: позиции сразу под балансом. */
+  .term.simple>.term-dock{order:1}
+  .term.simple>.feed{order:2}
   .term-dock>.positions .pos-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;max-height:none;overflow:visible}
 }
 @container dev (max-width:899px){
-  /* Телефон: баланс, позиции, потом радар и график, фон рынка в конце. */
-  .term>.term-side{display:contents}
-  .term-side>.hero{order:0}
-  .term-side>.feed{order:1}
-  .term>.term-dock{order:2}
-  .term-side>.pulse{order:5}
+  /* Телефон: одна колонка, позиции сразу под балансом. */
+  .term>.status,.term>.path-bar,.term>.hero{order:0}
+  .term>.term-dock{order:1}
+  .term>.feed{order:2}
+  .term>.chart{order:3}
+  .term>.radar{order:4}
+  .term>.pulse{order:5}
 }
 .term-dock>.seg{align-self:flex-start}
 /* «Что делает бот»: сейчас · воронка цикла · лента */
@@ -1752,7 +1745,6 @@ select.sel{appearance:none;-webkit-appearance:none;padding-right:34px;background
 .funnel li b{font:600 16px/1 var(--f-num);color:var(--ink-2)}
 .funnel li.hit b{color:var(--brand-ink)}
 .funnel li+li::before{content:"";position:absolute;left:-4px;top:50%;width:4px;height:1px;background:var(--line)}
-.feed ul{max-height:260px}
 .feed-empty{padding:10px 0;color:var(--ink-3);font-size:13px}
 .ev-cycle .dot{background:var(--ink-3)}
 /* Плашка «что мешает блоку работать» на схеме: нет ключа, модель не обучена. */
@@ -1857,9 +1849,10 @@ select.sel{appearance:none;-webkit-appearance:none;padding-right:34px;background
 .ps-ico svg{width:15px;height:15px}
 .path-steps li.ok{border-color:color-mix(in oklab,var(--c-accent) 45%,transparent);color:var(--c-ink)}
 .path-steps li.ok .ps-ico{background:var(--g-accent);color:var(--c-bg)}
-.path-steps li.run .ps-ico{color:var(--c-run);animation:lp-pulse 1.6s var(--ease-out) infinite}
+.path-steps li.run .ps-ico{position:relative;color:var(--c-run)}
+.path-steps li.run .ps-ico::after{content:"";position:absolute;inset:-1px;border-radius:50%;border:2px solid color-mix(in srgb,var(--c-run) 22%,transparent);border-top-color:var(--c-run);animation:sac-turn 1.1s linear infinite}
 .path-steps li.bad .ps-ico{color:var(--c-down)}
-@media (prefers-reduced-motion:reduce){.path-steps li.run .ps-ico,.learn-alpha .job.run .job-ico{animation:none}}
+@media (prefers-reduced-motion:reduce){.path-steps li.run .ps-ico::after,.learn-alpha .job.run .job-ico{animation:none}}
 
 /* Режим нельзя включить: плитка трясётся и вспыхивает красным */
 .tile.no{border-color:var(--c-down);animation:node-shake .42s both,tile-no 1s var(--ease-mech) both}
@@ -1931,13 +1924,7 @@ select.sel{appearance:none;-webkit-appearance:none;padding-right:34px;background
 @keyframes ch-fade{to{opacity:0}}
 .ch-n{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);min-width:20px;padding:1px 5px;border-radius:6px;border:1px solid var(--c-line2);background:var(--c-bg);font:600 11px/1.4 var(--f-num);text-align:center;color:var(--c-ink2)}
 .ch-n.zero{color:var(--c-ink3)}
-.ch-w:has(.ch-gate) .ch-n{transform:translate(-50%,-175%)}
 /* Шлюз фильтра рынка перед «Риском» */
-.ch-gate{all:unset;cursor:pointer;position:absolute;left:50%;top:50%;transform:translate(-50%,-6px);display:flex;flex-direction:column;align-items:center;gap:5px}
-.ch-gate i{width:11px;height:11px;transform:rotate(45deg);border:1.5px solid var(--c-ink3);background:var(--c-bg);border-radius:2px}
-.ch-gate span{font:500 10.5px var(--f-num);color:var(--c-ink3);white-space:nowrap}
-.ch-gate:hover i{border-color:var(--c-accent)}
-.ch-gate:hover span{color:var(--c-ink)}
 /* Рамка «Решение» с дорожками */
 .ch-dec{position:relative;display:flex;flex-direction:column;justify-content:center;gap:8px;padding:22px 10px 10px;border:1px dashed var(--c-line2);border-radius:16px}
 .ch-dec-h{position:absolute;top:-8px;left:12px;padding:0 6px;background:var(--c-bg);font-size:11px;color:var(--c-ink3)}
@@ -1977,13 +1964,9 @@ select.sel{appearance:none;-webkit-appearance:none;padding-right:34px;background
 .ch-tg-open .ch-ico svg{width:20px;height:20px}
 .ch-h b{overflow-wrap:normal}
 
-/* PAPER/LIVE в шапке — кнопка с окошком перехода */
-.acct{position:relative;display:flex}
-button.paper{cursor:pointer;font:inherit}
+/* PAPER/LIVE в шапке — ведёт в кабинет */
+button.paper{cursor:pointer;background:transparent}
 button.paper:hover{filter:brightness(1.2)}
-.acct-pop{position:absolute;top:calc(100% + 8px);right:0;z-index:60;width:min(380px,92vw);padding:8px 14px 12px;border:1px solid var(--c-line2);border-radius:14px;background:var(--c-s1);box-shadow:0 18px 50px -20px var(--c-shadow,#000);animation:fix-in .25s var(--ease-mech) both}
-.acct-pop .confirm-box{margin-top:10px}
-.acct{order:4} .topbar .acct .paper{order:0}
 
 /* Telegram: два провода поверх сетки — «усиливает сигнал» в Решение и «в обход» в Ордер */
 .ch{position:relative;row-gap:44px}
@@ -2189,13 +2172,12 @@ button.ch-logo.ok{border-color:color-mix(in oklab,var(--c-up,var(--up)) 45%,tran
 .ch-ex-open .ch-ex-key{align-self:center}
 .ch-wrap.live .ch-ex .dot.ok{animation:dot-breathe 2.4s ease-in-out infinite}
 /* Влезает от ~1200px: уже колонки и провода */
-.ch{grid-template-columns:minmax(92px,.8fr) 20px minmax(100px,1fr) 22px minmax(100px,1fr) 22px minmax(150px,1.25fr) 40px minmax(100px,1fr) 22px minmax(100px,1fr) 22px minmax(100px,1fr);min-width:940px}
+.ch{grid-template-columns:minmax(82px,.7fr) 22px minmax(112px,1fr) 26px minmax(122px,1.05fr) 26px minmax(154px,1.31fr) 54px minmax(106px,.93fr) 26px minmax(102px,.93fr) 26px minmax(126px,1.1fr);min-width:988px}
 .ch-ex-open .ch-badge{order:2}
 .ch-ex-open .ch-ex-key{order:3;margin-top:auto;text-align:center}
 .ch-ex-open{display:flex}
 /* Ключи AI: модель провайдера выпадающим списком */
 .ai-main{display:flex;flex-direction:column;gap:4px;min-width:0}
-.ai-model{max-width:100%;height:30px;font-size:12px;padding:0 28px 0 8px}
 .quick-row .brand-svg{flex:none}
 /* P&L не переносится по знаку */
 .ch-v b{white-space:nowrap}
@@ -2282,7 +2264,8 @@ button.paper svg{width:12px;height:12px}
 /* Узко (телефон): режимы 2×2, рынок 2 в ряд — ничего не вылезает за рамку схемы */
 .pipe-top>.pipe-mode{max-width:100%;min-width:0}
 @media (max-width:760px){
-  .mode-tiles .tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .mode-tiles .tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  .mode-tiles,.mode-tiles .tiles{width:100%;max-width:none}
   .mode-tiles .tile{width:auto}
   .pipe-top>.pipe-mode{flex:1 1 100%}
 }
@@ -2341,3 +2324,565 @@ button.paper svg{width:12px;height:12px}
 .pos-swipe{display:flex}
 .pos-swipe>.pos{flex:1 1 auto;min-width:0}
 .pos-swipe-act:not(.on){visibility:hidden}
+
+/* Модель профиля: значок состояния в углу карточки и стрелка «лучше / хуже прежней» */
+/* три профиля — всегда в один ряд, если ширины хватает на значок и подпись */
+.prof-pick{grid-template-columns:repeat(auto-fit,minmax(142px,1fr))}
+.prof{position:relative}
+.prof-st{position:absolute;top:10px;right:10px;display:inline-flex;align-items:center;gap:4px;padding:2px 8px 2px 6px;border-radius:999px;font-size:11px;font-weight:600;color:var(--c-ink3);background:var(--c-s2)}
+.prof-st svg{width:13px;height:13px}
+.prof-st.ok{color:var(--c-accent);background:color-mix(in srgb,var(--c-accent) 13%,transparent)}
+.prof-st.wait{color:var(--warn);background:color-mix(in srgb,var(--warn) 13%,transparent)}
+.prof-st.bad{color:var(--c-down);background:color-mix(in srgb,var(--c-down) 13%,transparent)}
+.prof-f{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}
+.prof-f:empty{display:none}
+.prof-f .pill{margin-top:0;align-self:auto}
+.trend{display:inline-flex;align-items:center;gap:4px;padding:2px 8px 2px 6px;border-radius:999px;font-size:11px;font-weight:600;white-space:nowrap;color:var(--c-ink2);background:var(--c-s3)}
+.trend svg{width:12px;height:12px}
+.trend.up{color:var(--c-accent);background:color-mix(in srgb,var(--c-accent) 13%,transparent)}
+.trend.down{color:var(--c-down);background:color-mix(in srgb,var(--c-down) 13%,transparent)}
+.trend.up svg{animation:trend-up .6s var(--ease-out) both}
+.trend.down svg{animation:trend-down .6s var(--ease-out) both}
+@keyframes trend-up{from{transform:translateY(7px);opacity:0}}
+@keyframes trend-down{from{transform:translateY(-7px);opacity:0}}
+@media (prefers-reduced-motion:reduce){.trend svg{animation:none!important}}
+.jobs .job>.irow{width:100%;box-sizing:border-box;padding:0}
+.jobs .job>.irow+.prog{margin-top:10px}
+
+/* Значок режима Paper/Live и переключатель «чьи значения» */
+.mode-mark{display:inline-grid;place-items:center;flex:none;width:26px;height:26px;border-radius:50%;font-style:normal;background:var(--c-bg);border:1px solid;animation:mode-in .35s var(--ease-out) both}
+.mode-mark svg{width:13px;height:13px}
+.mode-mark.paper,.mode-pick .paper[aria-checked="true"]{color:var(--cyan,#5ac8fa);border-color:color-mix(in oklab,var(--cyan,#5ac8fa) 45%,transparent)}
+.mode-mark.live,.mode-pick .live[aria-checked="true"]{color:var(--c-down);border-color:color-mix(in srgb,var(--c-down) 50%,transparent)}
+.ch-ex-open .mode-mark{position:absolute;top:-9px;right:-8px;box-shadow:0 0 0 3px var(--c-bg);z-index:2}
+@keyframes mode-in{from{transform:scale(.6) rotate(-40deg);opacity:0}}
+.mode-pick{display:inline-flex;gap:4px;padding:3px;border-radius:999px;background:var(--c-bg);border:1px solid var(--c-line)}
+.mode-pick button{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;border:1px solid transparent;font:600 12px/1.3 var(--font-text);color:var(--c-ink3);transition:color var(--dur-norm) var(--ease-out),background var(--dur-norm) var(--ease-out)}
+.mode-pick button:hover{color:var(--c-ink)}
+.mode-pick button[aria-checked="true"]{background:var(--c-s2)}
+.mode-pick button:focus-visible{outline:2px solid var(--c-accent);outline-offset:1px}
+.mode-pick svg{width:13px;height:13px}
+.mode-pick .dot{width:6px;height:6px}
+.entry-f{animation:entry-in .25s var(--ease-out) both}
+@keyframes entry-in{from{opacity:0;transform:translateY(4px)}}
+.entry-f .irow-c .numf{max-width:104px}
+.entry-f+.tgch-params{margin-top:8px}
+
+/* Обучение: три действия значками */
+.sac-acts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;width:100%}
+.sac-act{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;padding:14px 8px 12px;border-radius:var(--r-inner);border:1px solid var(--c-line);background:var(--c-s1);text-align:center;transition:border-color var(--dur-norm) var(--ease-out),background var(--dur-norm) var(--ease-out),transform .12s}
+.sac-act b{font:600 13px/1.3 var(--font-text);color:var(--c-ink)}
+.sac-act small{font-size:11.5px;line-height:1.3;color:var(--c-ink3)}
+.sac-act:hover:not(:disabled){background:var(--c-s2);border-color:var(--c-line2)}
+.sac-act:active:not(:disabled){transform:scale(.98)}
+.sac-act:focus-visible{outline:2px solid var(--c-accent);outline-offset:2px}
+.sac-act[aria-pressed="true"]{border-color:var(--c-accent)}
+.sac-act:disabled{cursor:default;opacity:.45}
+.sac-ico{display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:var(--c-s3);color:var(--c-ink2);transition:color var(--dur-norm) var(--ease-out)}
+.sac-ico svg{width:24px;height:24px;transition:transform .5s var(--ease-out)}
+.sac-act:hover:not(:disabled) .sac-ico{color:var(--c-accent)}
+.sac-act.train:hover:not(:disabled) svg{transform:scale(1.12)}
+.sac-act.rollback:hover:not(:disabled) svg{transform:rotate(-180deg)}
+.sac-last{margin-top:10px}
+
+/* Идёт обучение или откат: живой значок */
+.sac-live{display:flex;align-items:center;gap:16px;width:100%;box-sizing:border-box;padding:14px 16px;border-radius:var(--r-inner);border:1px solid color-mix(in srgb,var(--c-accent) 35%,var(--c-line));background:color-mix(in srgb,var(--c-accent) 5%,var(--c-s1))}
+.sac-live-t{display:flex;flex-direction:column;gap:3px;min-width:0}
+.sac-live-t b{font:600 14px/1.3 var(--font-text);color:var(--c-ink)}
+.sac-live-t span{font-size:12.5px;line-height:1.4;color:var(--c-ink2)}
+.sac-live-t small{font-size:11.5px;color:var(--c-ink3)}
+.sac-pulse{position:relative;flex:none;display:grid;place-items:center;width:76px;height:76px}
+.sac-pulse>svg{position:absolute;inset:0;width:76px;height:76px;transform:rotate(-90deg)}
+.sac-pulse circle{fill:none;stroke-width:3;stroke:var(--c-s3)}
+.sac-pulse .fg{stroke:var(--c-accent);stroke-linecap:round;transition:stroke-dashoffset .8s var(--ease-out)}
+.sac-pulse .sac-ico{width:50px;height:50px;color:var(--c-accent);background:color-mix(in srgb,var(--c-accent) 12%,var(--c-s2));animation:sac-breathe 2.2s ease-in-out infinite}
+.sac-pulse .sac-ico svg{width:27px;height:27px}
+.sac-pulse.wait>svg{animation:sac-turn 1.4s linear infinite}
+.sac-pulse .spark{position:absolute;inset:0;animation:sac-turn 4.5s linear infinite}
+.sac-pulse .spark::before{content:"";position:absolute;top:8px;left:50%;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--c-accent);opacity:.85}
+.sac-pulse .spark:nth-of-type(2){animation-duration:6.5s;animation-direction:reverse}
+.sac-pulse .spark:nth-of-type(2)::before{width:3px;height:3px;opacity:.6}
+.sac-pulse .spark:nth-of-type(3){animation-duration:3.4s;animation-delay:-1.3s}
+.sac-pulse .spark:nth-of-type(3)::before{width:3px;height:3px;opacity:.45}
+.sac-live.roll .spark{display:none}
+.sac-live.roll.run .sac-ico{animation:none}
+.sac-live.roll.run .sac-ico svg{animation:sac-turn .9s var(--ease-out) infinite reverse}
+.sac-live.roll.run .sac-pulse>svg{animation:sac-turn .9s linear infinite reverse}
+.sac-live.roll.done .sac-pulse>svg{animation:none}
+.sac-live.roll.done .fg{stroke-dashoffset:0}
+.sac-live.roll.done .sac-ico{animation:sac-pop .45s var(--ease-out) both}
+@keyframes sac-turn{to{transform:rotate(360deg)}}
+@keyframes sac-breathe{50%{transform:scale(1.07);box-shadow:0 0 0 6px color-mix(in srgb,var(--c-accent) 9%,transparent)}}
+@keyframes sac-pop{from{transform:scale(.5);opacity:.2}60%{transform:scale(1.12)}}
+
+/* Настройки обучения */
+.sac-set-b{display:flex;flex-direction:column;gap:10px;width:100%}
+.sac-f{display:flex;flex-direction:column;gap:8px}
+.sac-f>b{display:flex;align-items:center;gap:4px;font:500 13.5px/1.3 var(--font-text)}
+.sac-f>small{font-size:12px;color:var(--c-ink3)}
+.sac-every{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12.5px;color:var(--c-ink3)}
+.sac-every .btn{min-width:44px;padding:0 12px}
+.sac-every .numf{flex:none;width:140px;min-height:34px}
+
+/* Путь: для какого профиля */
+.path-who{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:8px}
+.path-who p{margin:0;flex:1;min-width:200px}
+.path-prof{display:inline-flex;gap:6px}
+.path-prof button{all:unset;box-sizing:border-box;cursor:pointer;position:relative;display:grid;place-items:center;width:36px;height:36px;border-radius:11px;border:1px solid var(--c-line);background:var(--c-bg);color:var(--c-ink3);transition:border-color var(--dur-norm) var(--ease-out),color var(--dur-norm) var(--ease-out)}
+.path-prof button:hover{color:var(--c-ink)}
+.path-prof button:focus-visible{outline:2px solid var(--c-accent);outline-offset:2px}
+.path-prof button[aria-checked="true"]{border-color:var(--c-accent);color:var(--c-accent)}
+.path-prof svg{width:18px;height:18px}
+.path-prof .dot{position:absolute;top:-3px;right:-3px;width:9px;height:9px;box-shadow:0 0 0 2px var(--c-bg)}
+.path-prof .dot.none{background:var(--c-s3)}
+.path-steps li.warn{border-color:color-mix(in srgb,var(--warn) 45%,transparent)}
+.path-steps li.warn .ps-ico{color:var(--warn)}
+@media (prefers-reduced-motion:reduce){.mode-mark,.entry-f,.sac-pulse *,.sac-pulse>svg,.sac-live .sac-ico,.sac-live .sac-ico svg{animation:none!important}}
+@media (max-width:520px){.sac-live{flex-direction:column;text-align:center}.sac-live-t{align-items:center}}
+/* .paper — ещё и класс кнопки в шапке: её отступы значку не нужны */
+.mode-mark.paper,.mode-mark.live{padding:0}
+
+/* Настройки обучения: плашка-кнопка со стрелкой и плавное раскрытие */
+.fold{display:grid;grid-template-rows:0fr;width:100%;opacity:0;visibility:hidden;transition:grid-template-rows .34s var(--ease-out),opacity .24s var(--ease-out),visibility 0s .34s}
+.fold>*{min-height:0;overflow:hidden;box-sizing:border-box}
+.fold[data-open="true"]{grid-template-rows:1fr;opacity:1;visibility:visible;transition-delay:0s}
+
+/* Какой рынок стоит сейчас */
+.mkt-now{display:inline-flex;align-items:center;gap:6px;margin-left:auto;order:2;padding:4px 10px 4px 8px;border-radius:999px;font-size:12px;color:var(--c-ink3);background:color-mix(in srgb,var(--c-accent) 10%,transparent)}
+.mkt-now svg{width:16px;height:16px;color:var(--c-accent)}
+.mkt-now b{font:600 12.5px/1.2 var(--font-text);color:var(--c-ink)}
+.learn-model .job-h{width:100%;flex-wrap:wrap}
+
+/* Проверки альфы: значок — кнопка */
+.learn-alpha .job{padding:12px 0 12px 60px;gap:4px;min-height:44px}
+.learn-alpha .job:first-child{padding-top:12px}
+.learn-alpha .job{border-top:0}
+.learn-alpha .confirm-box{margin-top:6px;border-color:var(--c-line2);background:var(--c-s2)}
+.learn-alpha .job::after{left:21px;top:60px;bottom:-8px}
+.job-go{all:unset;box-sizing:border-box;cursor:pointer;position:absolute;left:0;top:12px;z-index:1;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;border:1px solid var(--c-line2);background:var(--c-s3);color:var(--c-ink2);transition:transform var(--dur-norm) var(--ease-out),background var(--dur-norm) var(--ease-out),border-color var(--dur-norm) var(--ease-out),color var(--dur-norm) var(--ease-out),box-shadow var(--dur-norm) var(--ease-out)}
+.job-go>span{grid-area:1/1;display:grid;transition:transform .3s var(--ease-out),opacity .2s var(--ease-out)}
+.job-go .g-ico svg{width:21px;height:21px}
+.job-go .g-play svg{width:18px;height:18px}
+.job-go .g-play{opacity:0;transform:scale(.3) rotate(-90deg)}
+.job.ok .job-go{background:var(--g-accent);border-color:transparent;color:var(--c-bg)}
+.job.bad .job-go{border-color:var(--c-down);color:var(--c-down)}
+.job-go:focus-visible{outline:2px solid var(--c-accent);outline-offset:3px}
+.job-go:disabled{cursor:default}
+.job:not(.run) .job-go:disabled{opacity:.45}
+.job.ask .job-go,.job-go:not(:disabled):focus-visible{border-color:var(--c-accent)}
+.job.ask .job-go .g-ico{opacity:0;transform:scale(.3) rotate(90deg)}
+.job.ask .job-go .g-play{opacity:1;transform:none}
+@media (hover:hover){
+  .job-go:not(:disabled):hover{transform:scale(1.07);border-color:var(--c-accent);box-shadow:0 0 0 5px color-mix(in srgb,var(--c-accent) 13%,transparent)}
+  .job-go:not(:disabled):hover .g-ico{opacity:0;transform:scale(.3) rotate(90deg)}
+  .job-go:not(:disabled):hover .g-play{opacity:1;transform:none}
+}
+.job-go:not(:disabled):active{transform:scale(.94)}
+/* На телефоне наведения нет: маленький «пуск» виден всегда */
+@media (hover:none){
+  .job-go:not(:disabled)::after{content:"";position:absolute;right:-3px;bottom:-3px;width:18px;height:18px;border-radius:50%;border:2px solid var(--c-s1);background:var(--c-ink)}
+  .job-go:not(:disabled)::before{content:"";position:absolute;right:2px;bottom:3px;z-index:1;border-left:6px solid var(--c-bg);border-block:4px solid transparent}
+}
+.job.run .job-go{color:var(--c-run);border-color:transparent}
+.job.run .job-go .g-ico{animation:sac-breathe-s 1.8s ease-in-out infinite}
+@keyframes sac-breathe-s{50%{transform:scale(1.12)}}
+.job-ring{position:absolute;inset:-3px;transform:rotate(-90deg)}
+.job-ring circle{fill:none;stroke:var(--c-run);stroke-width:2.5;stroke-linecap:round;transition:stroke-dasharray .8s var(--ease-out)}
+.job-ring.wait{animation:sac-turn 1.4s linear infinite}
+
+/* Значки настроек риска */
+.set-ico{display:inline-grid;place-items:center;flex:none;width:28px;height:28px;border-radius:8px;border:1px solid var(--c-line);background:var(--c-s2);color:var(--c-ink2);transition:color var(--dur-norm) var(--ease-out)}
+.set-ico svg{width:16px;height:16px;margin:0}
+.tgch-params .cool>span:first-child{display:inline-flex;align-items:center;gap:8px;min-width:0}
+.tgch-params .cool:hover .set-ico,.tgch-params .cool:focus-within .set-ico{color:var(--c-ink)}
+@media (prefers-reduced-motion:reduce){.fold,.job-go,.job-go>span,.more-c{transition:none}.job.run .job-go .g-ico,.job-ring.wait{animation:none}}
+/* Ровный след кольца вместо размытого свечения */
+.job-ring .bg{stroke:color-mix(in srgb,var(--c-run) 20%,transparent)}
+
+/* Вложенная плашка: шапка-кнопка и содержимое в одной рамке */
+.more{width:100%;box-sizing:border-box;border:1px solid var(--c-line2);border-radius:var(--r-inner);background:var(--c-s1);transition:border-color var(--dur-norm) var(--ease-out)}
+.preview+.more{margin-top:14px}
+.more:hover{border-color:var(--c-ink3)}
+.more[data-open="true"]{border-color:color-mix(in srgb,var(--c-accent) 45%,transparent)}
+.more-h{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:12px;width:100%;padding:11px 14px 11px 12px;border-radius:inherit;transition:background var(--dur-norm) var(--ease-out)}
+.more-h:hover{background:var(--c-s2)}
+.more-h:focus-visible{outline:2px solid var(--c-accent);outline-offset:2px}
+.more-ico{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:10px;background:var(--c-s3);color:var(--c-ink2);transition:color var(--dur-norm) var(--ease-out)}
+.more-ico svg{width:18px;height:18px;transition:transform .45s var(--ease-out)}
+.more[data-open="true"] .more-ico{color:var(--c-accent)}
+.more-t{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0}
+.more-t b{font:500 13.5px/1.3 var(--font-text);color:var(--c-ink)}
+.more-t small{font-size:12px;line-height:1.35;color:var(--c-ink3)}
+.more-c{flex:none;width:16px;height:16px;color:var(--c-ink2);transition:transform var(--dur-norm) var(--ease-out),color var(--dur-norm) var(--ease-out)}
+.more-h:hover .more-c{color:var(--c-ink);transform:translateY(2px)}
+.more[data-open="true"] .more-c{transform:rotate(180deg);color:var(--c-accent)}
+.more-b{padding:12px 14px 14px;border-top:1px solid var(--c-line)}
+.more-b>.manual{margin:0;padding:0;border:0}
+.more-b>.manual>.field:first-child{border-top:0;padding-top:0}
+
+/* Бэктест: шестерёнка с периодом и монетами */
+.learn-alpha .job-h{width:100%}
+.job-gear{all:unset;box-sizing:border-box;cursor:pointer;display:grid;place-items:center;width:32px;height:32px;margin:-6px 0 -6px auto;border-radius:10px;color:var(--c-ink3);transition:color var(--dur-norm) var(--ease-out),background var(--dur-norm) var(--ease-out)}
+.job-gear svg{width:19px;height:19px;transition:transform .45s var(--ease-out)}
+.job-gear:hover{color:var(--c-ink);background:var(--c-s2)}
+.job-gear:hover svg{transform:rotate(45deg)}
+.job-gear[aria-expanded="true"]{color:var(--c-accent)}
+.job-gear[aria-expanded="true"] svg{transform:rotate(120deg)}
+.job-gear:focus-visible{outline:2px solid var(--c-accent);outline-offset:2px}
+.bt-set{display:flex;flex-direction:column;gap:8px;margin:6px 0;padding:10px 12px;border:1px solid var(--c-line);border-radius:var(--r-inner);background:var(--c-s1)}
+.bt-row{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;color:var(--c-ink2)}
+@media (prefers-reduced-motion:reduce){.job-gear svg{transition:none}}
+
+/* Настоящая вероятность: обещано (контур) и вышло (заливка), черта — безубыточность */
+.truth{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:10px}
+.truth li{display:grid;grid-template-columns:92px minmax(0,1fr) 92px;align-items:center;gap:10px;font-size:12px;color:var(--c-ink3)}
+.truth b{font:600 13px/1.2 var(--font-mono);color:var(--c-ink)}
+.truth-r{text-align:right}
+.truth-r small{display:block;font-size:11px}
+.truth-bar{position:relative;height:14px;border-radius:7px;background:var(--c-s2)}
+.truth-bar i{position:absolute;left:0;top:0;bottom:0;border-radius:7px;transition:width .6s var(--ease-out)}
+.truth-bar .p{box-sizing:border-box;border:1.5px solid var(--c-ink3);opacity:.55}
+.truth-bar .w.up{background:var(--c-up)}
+.truth-bar .w.down{background:var(--c-down)}
+.truth-bar em{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--c-ink)}
+.learn-meta .irow{padding:12px 0 10px}
+.stress-v{display:flex;flex-direction:column;align-items:flex-end;gap:2px;font-size:12.5px}
+.stress-v i{font-style:normal}
+.stress-v .up{color:var(--c-up)}
+.stress-v .down{color:var(--c-down)}
+.field-h .dim{color:var(--c-ink3);font-weight:500;font-size:12px}
+@media (prefers-reduced-motion:reduce){.truth-bar i{transition:none}}
+
+/* Проверка нейросети: вердикт и отрезки истории по порядку */
+.sac-check{display:flex;flex-direction:column;gap:10px;width:100%}
+.sac-check .note-soon{margin:0}
+.sac-verdict{display:flex;align-items:center;gap:10px}
+.sac-verdict>svg{flex:none;width:24px;height:24px}
+.sac-verdict.ok>svg{color:var(--c-accent)}
+.sac-verdict.bad>svg{color:var(--c-down)}
+.sac-verdict>span{display:flex;flex-direction:column;gap:2px;min-width:0}
+.sac-verdict b{font:600 13.5px/1.3 var(--font-text);color:var(--c-ink)}
+.sac-verdict small{font-size:12px;line-height:1.35;color:var(--c-ink3)}
+.sac-folds{list-style:none;margin:0;padding:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px}
+.sac-folds li{display:flex;flex-direction:column;gap:3px;padding:8px 10px;border-radius:10px;background:var(--c-s1);border:1px solid var(--c-line);border-top:2px solid var(--c-down)}
+.sac-folds li.win{border-top-color:var(--c-accent)}
+.sac-folds small{font-size:11px;line-height:1.3;color:var(--c-ink3)}
+.sac-folds b{font:600 15px/1.2 var(--font-mono)}
+.sac-folds .up{color:var(--c-up)}
+.sac-folds .down{color:var(--c-down)}
+
+/* Состояние модели на карточке профиля — только значок */
+.prof-st{padding:0;gap:0;width:26px;height:26px;justify-content:center;border-radius:50%}
+.prof-st svg{width:15px;height:15px}
+.trend.ico{padding:0;width:22px;height:22px;justify-content:center;border-radius:50%}
+
+/* Оркестратор AI: узел на проводе перед «Решением»; сигнал бежит по линии, пока бот работает */
+.ch.has-orch{grid-template-columns:minmax(82px,.7fr) 22px minmax(112px,1fr) 26px minmax(122px,1.05fr) 54px minmax(154px,1.31fr) 54px minmax(106px,.93fr) 26px minmax(102px,.93fr) 26px minmax(126px,1.1fr);min-width:1016px}
+.ch-orch{all:unset;box-sizing:border-box;cursor:pointer;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:grid;place-items:center;width:32px;height:32px;border-radius:50%;border:1px solid color-mix(in oklab,var(--c-accent) 55%,transparent);background:color-mix(in srgb,var(--c-accent) 10%,var(--c-bg));color:var(--c-accent);transition:background var(--dur-norm) var(--ease-out)}
+.ch-orch svg{width:18px;height:18px}
+.ch-orch:hover{background:color-mix(in srgb,var(--c-accent) 20%,var(--c-bg))}
+.ch-orch:focus-visible{outline:2px solid var(--c-accent);outline-offset:2px}
+.ch-w:has(.ch-orch) .ch-n{top:0;transform:translate(-50%,-78%)}
+.ch-lane.on.watch{border-style:dashed;border-color:var(--c-line2);animation:none!important;background:var(--c-s1)!important}
+.orch-dim{opacity:.4}
+.orch-go{stroke-dasharray:3 3}
+.ch-wrap.live .ch-orch .orch-go,.irow.ok .orch-go{animation:orch-go .9s linear infinite}
+.ch-wrap.live .ch-orch .orch-star,.irow.ok .orch-star{transform-box:fill-box;transform-origin:center;animation:orch-star 1.8s ease-in-out infinite}
+@keyframes orch-go{to{stroke-dashoffset:-6}}
+@keyframes orch-star{50%{transform:scale(.78);opacity:.6}}
+@media (prefers-reduced-motion:reduce){.orch-go,.orch-star{animation:none!important}}
+
+/* Нейросеть против AI: доля верных ответов */
+.duel{list-style:none;margin:2px 0 4px;padding:0;display:flex;flex-direction:column;gap:8px;width:100%}
+.duel li{display:grid;grid-template-columns:18px 78px minmax(0,1fr) 40px;align-items:center;gap:8px;font-size:13px;color:var(--c-ink2)}
+.duel svg{width:17px;height:17px;color:var(--c-ink3)}
+.duel i{position:relative;height:8px;border-radius:4px;background:var(--c-s3);overflow:hidden}
+.duel em{position:absolute;inset:0 auto 0 0;border-radius:4px;background:var(--c-ink3);transition:width .6s var(--ease-out)}
+.duel b{font:600 13px/1 var(--font-mono);color:var(--c-ink);text-align:right}
+.duel .top em{background:var(--c-accent)}
+.duel .top svg{color:var(--c-accent)}
+@media (prefers-reduced-motion:reduce){.duel em{transition:none}}
+
+/* Настройки: «Найти параметр» — плашка со стрелкой */
+.set-params .more{margin:0}
+.set-params .more-b .set-pane{animation:none}
+
+/* Дорожки «Решения» одной высоты: в AI только логотип и значки, без подписи */
+.ch-lane{min-height:57px}
+.ch-dec{padding-bottom:16px}
+
+/* Порог уверенности: плитка на проводе. Столбики — сигналы, черта стоит на высоте порога (--t) */
+.ch-gate{all:unset;box-sizing:border-box;cursor:pointer;position:absolute;left:50%;top:50%;transform:translate(-50%,-18px);display:flex;flex-direction:column;align-items:center;gap:6px}
+.gate-bars{--in:22px;position:relative;box-sizing:border-box;display:flex;align-items:flex-end;gap:2px;width:36px;height:36px;padding:6px 7px;border-radius:10px;border:1px solid color-mix(in oklab,var(--c-accent) 55%,transparent);background:color-mix(in srgb,var(--c-accent) 7%,var(--c-bg));transition:background var(--dur-norm) var(--ease-out)}
+.gate-bars em{flex:1;height:calc(var(--b)*var(--in));border-radius:1.5px;background:var(--c-ink3);opacity:.6;transform-origin:bottom;transition:background .4s var(--ease-out),opacity .4s var(--ease-out)}
+.gate-bars em.pass{background:var(--c-accent);opacity:1}
+.gate-bars u{position:absolute;left:3px;right:3px;bottom:calc(5px + var(--t)*var(--in));border-top:1.5px dashed var(--c-ink);text-decoration:none;transition:bottom .5s var(--ease-out)}
+.ch-gate span{font:600 11px/1 var(--f-num);color:var(--c-ink2);white-space:nowrap}
+.ch-gate:hover .gate-bars{background:color-mix(in srgb,var(--c-accent) 18%,var(--c-bg))}
+.ch-gate:hover span{color:var(--c-ink)}
+.ch-gate:focus-visible .gate-bars{outline:2px solid var(--c-accent);outline-offset:2px}
+.ch-w:has(.ch-gate) .ch-n{top:-6px;transform:translate(-50%,-78%)}
+.ch-wrap.live .gate-bars em{animation:gate-bar 2.4s ease-in-out infinite}
+.ch-wrap.live .gate-bars em:nth-child(2){animation-delay:-.7s}
+.ch-wrap.live .gate-bars em:nth-child(3){animation-delay:-1.4s}
+.ch-wrap.live .gate-bars em:nth-child(4){animation-delay:-1.9s}
+@keyframes gate-bar{50%{transform:scaleY(.88)}}
+@media (prefers-reduced-motion:reduce){.ch-wrap.live .gate-bars em{animation:none}.gate-bars u{transition:none}}
+.irow.here{border-radius:10px;animation:irow-here 2.4s var(--ease-out)}
+@keyframes irow-here{0%,60%{background:color-mix(in srgb,var(--c-accent) 14%,transparent);box-shadow:0 0 0 6px color-mix(in srgb,var(--c-accent) 14%,transparent)}}
+@media (prefers-reduced-motion:reduce){.ch-wrap.live .ch-gate .gate-up{animation:none}.gate-ring .fg{transition:none}}
+
+/* Провода видны: число стоит над линией, а не на ней; линия светлее */
+.ch-w .ch-n{top:0;transform:translate(-50%,-30%)}
+.ch-w:not(.bad):not(.warn):not(.ex):not(.hint) .ch-line{background:color-mix(in srgb,var(--c-accent) 45%,var(--c-line2))}
+.ch-w.hint:not(.bad):not(.warn) .ch-line,.ch-wrap.live .ch-w.hint:not(.bad):not(.warn) .ch-line{background:repeating-linear-gradient(90deg,color-mix(in srgb,var(--c-accent) 55%,var(--c-line2)) 0 4px,transparent 4px 8px)}
+
+/* Отбор монет профиля */
+.coinpick .irow-c .numf{width:104px;min-width:0;flex:none}
+.coinpick .pair{display:inline-flex;align-items:center;gap:6px}
+.coinpick .pair i{font-style:normal;color:var(--c-ink3)}
+.cp-view{margin-top:12px;padding-top:12px;border-top:1px solid var(--c-line);transition:opacity var(--dur-norm) var(--ease-out)}
+.cp-view.old{opacity:.5}
+.cp-view .note-soon{margin:0 0 10px}
+.cp-view .syms{margin:0}
+.cp-c{padding:4px 9px 4px 5px}
+.cp-c small{font:500 11px var(--f-num);color:var(--c-ink3)}
+.cp-c.out{border-style:dashed;color:var(--c-ink3)}
+.cp-c.out .sym-coin{filter:grayscale(1);opacity:.6}
+.cp-c.out small{color:var(--warn)}
+.cp-view .cp-out{margin:14px 0 8px}
+.cp-who{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 0 6px;font-size:13px;line-height:1.4;color:var(--c-ink2)}
+.cp-who b{flex:none;font-weight:600;font-size:12px;color:var(--c-ink3)}
+.coinpick .btn-row{margin-top:12px}
+.coinpick .numf input:focus{outline:none}
+.coinpick .numf:focus-within{border-color:var(--c-accent)}
+
+/* Что с ботом: находки и лента событий */
+.diag-l{list-style:none;margin:0 0 12px;padding:0;display:flex;flex-direction:column;transition:opacity var(--dur-norm) var(--ease-out)}
+.diag-l.old{opacity:.5}
+.diag-l li{display:flex;gap:12px;padding:11px 0;border-top:1px solid var(--c-line)}
+.diag-l li:first-child{border-top:0;padding-top:2px}
+.diag-l svg{flex:none;width:20px;height:20px;color:var(--c-ink3)}
+.diag-l .ok svg{color:var(--c-accent)}
+.diag-l .warn svg{color:var(--warn)}
+.diag-l .bad svg{color:var(--c-down)}
+.diag-l span{display:flex;flex-direction:column;gap:3px;min-width:0}
+.diag-l b{font:600 13.5px/1.35 var(--font-text);color:var(--c-ink)}
+.diag-l small{font-size:12.5px;line-height:1.45;color:var(--c-ink2)}
+.diag-t{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px;max-height:320px;overflow:auto}
+.diag-t li{display:grid;grid-template-columns:16px 104px minmax(0,1fr);gap:8px;align-items:baseline;font-size:12.5px;line-height:1.4;color:var(--c-ink2)}
+.diag-t svg{width:14px;height:14px;align-self:center;color:var(--c-ink3)}
+.diag-t time{font:500 11.5px var(--f-num);color:var(--c-ink3)}
+.diag-t .crash svg,.diag-t .gap svg{color:var(--warn)}
+.diag-t .start svg{color:var(--c-accent)}
+
+/* Журнал AI */
+.ail-l{list-style:none;margin:0;padding:0}
+.ail{border-top:1px solid var(--c-line)}
+.ail:first-child{border-top:0}
+.ail>button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:10px;width:100%;padding:10px 0}
+.ail>button:focus-visible{outline:2px solid var(--c-accent);outline-offset:2px;border-radius:8px}
+.ail-t{display:flex;flex-direction:column;gap:2px;min-width:0;margin-right:auto}
+.ail-t b{font:600 13.5px/1.3 var(--font-text);color:var(--c-ink)}
+.ail-t small{font-size:12px;color:var(--c-ink3)}
+.ail .pill{flex:none}
+.ail .pill.down{color:var(--c-down);border-color:color-mix(in srgb,var(--c-down) 45%,transparent)}
+.ail-c{flex:none;width:14px;height:14px;color:var(--c-ink3);transition:transform var(--dur-norm) var(--ease-out)}
+.ail.open .ail-c{transform:rotate(180deg)}
+.ail-b{padding:2px 0 14px;display:flex;flex-direction:column;gap:8px}
+.ail-b h3{margin:4px 0 0;font:600 12px/1.3 var(--font-text);color:var(--c-ink3)}
+.ail-b .note-soon{margin:0}
+.ail-b .job-out{max-height:260px;margin:0}
+.ail-d{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:12.5px;line-height:1.4;color:var(--c-ink2)}
+.ail-d b{color:var(--warn)}
+@media (prefers-reduced-motion:reduce){.ail-c,.diag-l{transition:none}}
+
+/* Стратегии: подсказка и выделение всех */
+.st-tip{display:flex;flex-direction:column;gap:8px;max-width:300px;text-align:left}
+.st-tip b{font-size:13.5px}
+.st-tip span{display:flex;flex-direction:column;gap:2px;line-height:1.45}
+.st-tip i{font-style:normal;font-size:11px;font-weight:600;color:var(--c-accent)}
+.st-tip small{font-size:11.5px;line-height:1.4;opacity:.7}
+.st-all{margin:10px 0;flex-wrap:wrap}
+.st-all .btn{display:inline-flex;align-items:center;gap:6px}
+.st-all svg{width:16px;height:16px}
+
+/* Вход, кабинет приглашённого, люди */
+.lnk{all:unset;cursor:pointer;font-size:12.5px;line-height:1.4;color:var(--c-ink3);text-decoration:underline;text-underline-offset:3px;text-decoration-color:color-mix(in srgb,currentColor 40%,transparent);transition:color var(--dur-norm) var(--ease-out)}
+.lnk:hover{color:var(--c-ink)}
+.lnk:focus-visible{outline:2px solid var(--c-accent);outline-offset:3px;border-radius:4px}
+.kf-l{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--c-ink2)}
+.login .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+.login .btn svg{width:18px;height:18px}
+.login .card>.lnk{align-self:center;margin-top:4px}
+.login .login-err{color:var(--c-down)}
+.login-n{display:grid;place-items:center;padding:18px 0;border:1px solid var(--c-line);border-radius:14px;background:var(--c-s2,var(--panel-2));font-size:56px;font-weight:600;line-height:1;letter-spacing:.06em;color:var(--c-ink);animation:viewin .32s var(--ease-out)}
+.login .login-wait{text-align:center;font-size:12.5px;color:var(--c-ink3)}
+.ppl .card-h{gap:6px}
+.ppl-add{margin-left:auto;display:inline-flex;align-items:center;gap:6px}
+.ppl-add svg{width:16px;height:16px}
+.ppl-f,.ppl-link,.ppl-e{display:flex;flex-direction:column;gap:12px;animation:viewin .28s var(--ease-out)}
+.ppl-f,.ppl-link{margin:10px 0;padding:14px;border:1px solid var(--c-line);border-radius:12px;background:var(--c-s2,var(--panel-2))}
+.ppl-link p{margin:0;font-size:13px;line-height:1.5;color:var(--c-ink2)}
+.ppl-b{display:flex;flex-wrap:wrap;gap:8px}
+.ppl-b a.btn{text-decoration:none}
+.ppl-i{border-top:1px solid var(--c-line)}
+.ppl-i .irow{border-bottom:0}
+.ppl-e{padding:2px 0 14px 46px}
+.ppl-e .inp{max-width:200px}
+@media (max-width:520px){.ppl-i .irow{grid-template-columns:34px minmax(0,1fr)}.ppl-i .irow-c{grid-column:2;justify-content:flex-start}.ppl-e{padding-left:0}}
+@media (prefers-reduced-motion:reduce){.login-n,.ppl-f,.ppl-link,.ppl-e{animation:none}}
+
+/* Кабинет: аватарка, профиль в меню, разделы */
+.ava{flex:none;display:grid;place-items:center;overflow:hidden;border-radius:50%;background:var(--c-s3);border:1px solid var(--c-line2);color:var(--c-ink);font-weight:600;line-height:1}
+.ava img{display:block;width:100%;height:100%;object-fit:cover}
+.top-me{all:unset;cursor:pointer;display:flex;border-radius:50%}
+.top-me:focus-visible{outline:2px solid var(--c-ink);outline-offset:2px}
+.nav-bot,.nav .nav-me{display:none}
+.cabinet{display:flex;flex-direction:column;gap:16px;width:100%;max-width:760px;margin:0 auto}
+.cab-who{display:flex;align-items:center;gap:16px;min-width:0}
+.cab-who h1{margin:0;font:600 22px/1.2 var(--font-text);letter-spacing:var(--track-display);overflow-wrap:anywhere}
+.cab-who p{margin:4px 0 0;font-size:13px;color:var(--c-ink3)}
+.cab-tabs{align-self:flex-start;max-width:100%;overflow-x:auto;scrollbar-width:none}
+.cab-tabs::-webkit-scrollbar{display:none}
+.cab-tabs button{white-space:nowrap}
+.cab-b{display:flex;flex-direction:column;gap:12px;animation:viewin .28s var(--ease-out)}
+.cab-sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}
+.cab-sum>div{display:flex;flex-direction:column;gap:4px;padding:14px 16px;border:1px solid var(--c-line);border-radius:var(--r-inner);background:var(--c-s1)}
+.cab-sum small{font-size:12px;color:var(--c-ink3)}
+.cab-sum b{font-size:20px;font-weight:600;line-height:1.2;color:var(--c-ink)}
+.cab-sum b.up{color:var(--c-up)}
+.cab-sum b.down{color:var(--c-down)}
+.cab-out{align-self:flex-start;display:inline-flex;align-items:center;gap:8px}
+.cab-out svg{width:16px;height:16px}
+.guest{flex:1;overflow:auto;padding:32px 16px}
+@container dev (min-width:900px){
+  .top-me,.topbar .master{display:none}
+  .nav-bot{display:flex;flex-direction:column;gap:10px;margin-top:auto;padding:12px;border:1px solid var(--c-line);border-radius:var(--r-inner);background:var(--c-s2)}
+  .nav .nav-me{display:flex;gap:10px;min-height:54px;margin-top:8px;padding:0 10px;text-align:left}
+  .nav-me span:last-child{display:flex;flex-direction:column;gap:2px;min-width:0}
+  .nav-me b{font:600 13.5px/1.2 var(--font-text);color:var(--c-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .nav-me small{font-size:12px;line-height:1.2;color:var(--c-ink3)}
+  .nav .nav-me.ping::after{display:block;content:"";position:absolute;left:36px;right:auto;top:8px;bottom:auto;width:9px;height:9px;border-radius:50%;transform:none}
+}
+@media (prefers-reduced-motion:reduce){.cab-b{animation:none}}
+@container dev (max-width:560px){
+  .cab-sum{grid-template-columns:1fr 1fr}
+  .cab-sum>div:first-child{grid-column:1/-1}
+  .cab-tabs button{padding:0 8px;min-height:36px;font-size:12px}
+}
+.guest .brand{display:flex;align-items:center;gap:10px;max-width:760px;margin:0 auto 24px}
+
+/* Запуск бота — кнопка: зелёная зовёт начать, спокойная ставит на паузу */
+.run,.nav button.run{box-sizing:border-box;cursor:pointer;display:inline-flex;flex-direction:row;align-items:center;justify-content:center;gap:8px;min-height:38px;padding:0 16px;border-radius:var(--r-pill);border:1px solid var(--c-line2);background:var(--c-s3);color:var(--c-ink);font:600 13.5px/1.2 var(--font-text);text-align:center;transition:background var(--dur-norm) var(--ease-out),transform var(--dur-norm) var(--ease-out)}
+.run svg,.nav button.run svg{flex:none;width:14px;height:14px;color:inherit;transform:none}
+.run:hover:not(:disabled),.nav button.run:hover:not(:disabled){background:var(--c-line2);color:var(--c-ink)}
+.run:active:not(:disabled){transform:scale(.98)}
+.run:focus-visible{outline:2px solid var(--c-ink);outline-offset:2px}
+.run:disabled{opacity:.5;cursor:default}
+.run.go,.nav button.run.go,.run.go:hover:not(:disabled),.nav button.run.go:hover:not(:disabled){background:var(--c-up);border-color:transparent;color:#06210F}
+.run.go:hover:not(:disabled){filter:brightness(1.08)}
+.nav button.run.wide{width:100%;padding:0 10px}
+.nav-bot>span{display:flex;align-items:center;gap:8px;font-size:12.5px;line-height:1.3;color:var(--c-ink2)}
+.al-b{border:0;margin:0;padding:0;min-width:0;transition:opacity var(--dur-norm) var(--ease-out)}
+.al-b:disabled{opacity:.4}
+.coinpick>.more{margin-top:14px}
+@media (prefers-reduced-motion:reduce){.run,.al-b{transition:none}}
+@container dev (min-width:900px){.topbar .run.master{display:none}}
+
+/* Модели AI: значок показывает, быстрая она или умная */
+.mdl{border:1px solid var(--c-line);border-radius:12px;background:var(--c-inset);overflow:hidden}
+.mdl-b{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:34px minmax(0,1fr) auto auto;align-items:center;gap:10px;width:100%;padding:8px 10px;transition:background var(--dur-norm) var(--ease-out)}
+.mdl-b:hover{background:color-mix(in srgb,var(--c-ink) 5%,transparent)}
+.mdl-b:focus-visible{outline:2px solid var(--c-accent);outline-offset:-2px;border-radius:12px}
+.mdl-i{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:var(--c-s2);border:1px solid var(--c-line);color:var(--c-ink2)}
+.mdl-i svg{width:19px;height:19px}
+.mdl-i.fast{color:var(--c-warn)}
+.mdl-i.mid{color:var(--c-run)}
+.mdl-i.smart{color:var(--c-up)}
+.mdl-t{display:flex;flex-direction:column;gap:2px;min-width:0}
+.mdl-t b{font:500 13px/1.3 var(--font-text);color:var(--c-ink);overflow-wrap:anywhere}
+.mdl-t small{font-size:12px;line-height:1.35;color:var(--c-ink3)}
+.mdl-p{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.mdl-p i{font:500 11px/1 var(--font-text);font-style:normal;padding:4px 7px;border-radius:var(--r-pill);border:1px solid var(--c-line2);color:var(--c-ink2);white-space:nowrap}
+.mdl-p i.rec{color:var(--c-up);border-color:color-mix(in srgb,var(--c-up) 45%,transparent)}
+.mdl-c{width:14px;height:14px;color:var(--c-ink3);transition:transform var(--dur-norm) var(--ease-out)}
+.mdl[data-open="true"] .mdl-c{transform:rotate(180deg)}
+.mdl-l{border-top:1px solid var(--c-line)}
+.mdl-l .mdl-b+.mdl-b{border-top:1px solid var(--c-line)}
+.mdl-l .mdl-b[aria-checked="true"]{background:color-mix(in srgb,var(--c-up) 8%,transparent)}
+.mdl .note-soon{margin:0;padding:8px 10px;border-top:1px solid var(--c-line)}
+@media (prefers-reduced-motion:reduce){.mdl-b,.mdl-c{transition:none}}
+.ai-list li{flex-wrap:wrap}
+.ai-list .mdl{flex:1 1 100%}
+
+/* Позиций много: остальные за одной строкой */
+.pos-more{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:10px;width:100%;min-height:44px;margin-top:12px;padding:0 16px;border:1px solid var(--c-line2);border-radius:var(--r-inner);font-size:13px;color:var(--c-ink);transition:background var(--dur-norm) var(--ease-out)}
+.pos-more:hover{background:var(--c-s2)}
+.pos-more:focus-visible{outline:2px solid var(--c-ink);outline-offset:2px}
+.pos-more b{font-weight:600}
+.pos-more svg{width:14px;height:14px;margin-left:auto;color:var(--c-ink3);transition:transform var(--dur-norm) var(--ease-out)}
+.pos-more[aria-expanded="true"] svg{transform:rotate(180deg)}
+@media (prefers-reduced-motion:reduce){.pos-more,.pos-more svg{transition:none}}
+
+/* «Путь к реальным деньгам» в «Простом»: вся строка — кнопка, шаги рисками */
+button.path-bar{appearance:none;font:inherit;text-align:left;color:var(--c-ink);cursor:pointer;display:flex;flex-direction:row;align-items:center;gap:14px;width:100%;padding:12px 16px;transition:border-color var(--dur-norm) var(--ease-out)}
+button.path-bar:hover{border-color:var(--c-line2)}
+button.path-bar:focus-visible{outline:2px solid var(--c-ink);outline-offset:2px}
+.pb-t{display:flex;flex-direction:column;gap:2px;min-width:0;margin-right:auto}
+.pb-t b{font:600 13.5px/1.3 var(--font-text)}
+.pb-t small{font-size:12px;line-height:1.35;color:var(--c-ink3)}
+.pb-s{flex:none;display:flex;gap:4px}
+.pb-s i{width:18px;height:4px;border-radius:2px;background:var(--c-line2)}
+.pb-s i.ok{background:var(--c-up)}
+.pb-s i.run{background:var(--c-run)}
+.pb-s i.warn{background:var(--c-warn)}
+.pb-s i.bad{background:var(--c-down)}
+.pb-n{flex:none;font-size:12.5px;color:var(--c-ink2)}
+.path-bar>svg{flex:none;width:14px;height:14px;color:var(--c-ink3)}
+@container dev (max-width:420px){.pb-s i{width:10px}}
+
+/* Карточка позиции: настройка — переключателем, действия — одним ровным рядом */
+.pos-trail{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12.5px;color:var(--c-ink2)}
+.pos-trail .tgl{min-height:28px}
+.pos .acts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.pos .acts .btn{flex:none;min-width:0;padding:0 6px;white-space:nowrap}
+
+/* Схема: подпись в две строки вместо обрезанной */
+.ch-u{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+
+/* Схема на узком экране: сверху вниз одной колонкой, ничего не надо листать вбок */
+@container dev (max-width:760px){
+  .ch-wrap{overflow:visible;padding:6px 0 0}
+  .ch-wrap .ch{grid-template-columns:repeat(2,minmax(0,1fr));min-width:0;gap:0 10px}
+  .ch-wrap .ch>*{grid-column:1/-1;grid-row:auto;order:20}
+  .ch-wrap .ch>.ch-ov,.ch-wrap .ch>.ch-ol:not(.sw){display:none}
+  .ch-wrap .ch>.ch-ex{order:1}
+  .ch-wrap .ch>.ch-w.ex{order:2}
+  .ch-wrap .ch>[data-node="scan"]{order:3}
+  .ch-wrap .ch>[data-w="0"]{order:4}
+  .ch-wrap .ch>[data-node="strat"]{order:5}
+  .ch-wrap .ch>[data-w="1"]{order:6}
+  .ch-wrap .ch>.ch-data{order:7;grid-column:1;align-self:stretch}
+  .ch-wrap .ch>.ch-tg{order:8;grid-column:2;align-self:stretch}
+  .ch-wrap .ch>.ch-ol.sw{order:9;position:static;transform:none;justify-self:end;margin:8px 0 24px}
+  .ch-wrap .ch>[data-node="decide"]{order:10}
+  .ch-wrap .ch>[data-w="2"]{order:11}
+  .ch-wrap .ch>[data-node="risk"]{order:12}
+  .ch-wrap .ch>[data-w="3"]{order:13}
+  .ch-wrap .ch>[data-node="order"]{order:14}
+  .ch-wrap .ch>[data-w="4"]{order:15}
+  .ch-wrap .ch>[data-node="track"]{order:16}
+  /* Провод вертикальный; бегущие точки и прогон рассчитаны на горизонталь */
+  .ch-wrap .ch-w{justify-self:center;width:40px;height:34px}
+  .ch-wrap .ch-w .ch-line{left:50%;right:auto;top:0;bottom:0;width:1.5px;height:auto}
+  .ch-wrap .ch-w .ch-p,.ch-wrap .ch-w .ch-run{display:none}
+  .ch-wrap .ch-w .ch-n{top:50%;transform:translate(-50%,-50%)}
+  .ch-wrap .ch-w:has(.ch-orch){height:64px}
+  .ch-wrap .ch-w:has(.ch-orch) .ch-n{top:0;transform:translate(16px,-2px)}
+  .ch-wrap .ch-w:has(.ch-gate){height:84px;margin-top:10px}
+  .ch-wrap .ch-w:has(.ch-gate) .ch-n{top:50%;transform:translate(26px,-50%)}
+  .ch-wrap .ch-node{min-height:0;padding:12px 14px}
+  .ch-wrap .ch-ex-open{flex-direction:row;align-items:center;gap:12px;text-align:left}
+  .ch-wrap .ch-ex-key{margin-left:auto}
+}

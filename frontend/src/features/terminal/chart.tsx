@@ -260,8 +260,8 @@ export function Chart() {
         title,
       });
     lines.current = {
-      sl: line(p.sl, tok("--down"), "SL", true),
-      tp: line(p.tp, tok("--up"), "TP", true),
+      sl: line(p.sl, tok("--down"), "стоп", true),
+      tp: line(p.tp, tok("--up"), "цель", true),
       entry: line(p.entry, tok("--brand"), "вход", false),
     };
     shown.current = { sl: p.sl, tp: p.tp };
@@ -304,11 +304,11 @@ export function Chart() {
         <div className="legend sp">
           <span>
             <i style={{ borderColor: "var(--down)" }} />
-            SL
+            стоп
           </span>
           <span>
             <i style={{ borderColor: "var(--up)" }} />
-            TP
+            цель
           </span>
           <span>
             <i

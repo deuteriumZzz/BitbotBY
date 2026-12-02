@@ -2,7 +2,9 @@
 
 export type Side = "long" | "short";
 export type Period = "24h" | "7d" | "30d" | "all";
-export type Tab = "terminal" | "bots" | "learn" | "stats" | "journal" | "settings";
+export type Tab = "terminal" | "bots" | "learn" | "stats" | "journal" | "settings" | "me";
+/** Раздел кабинета. */
+export type CabPane = "main" | "exchange" | "safety" | "alerts" | "people";
 /** Узел конвейера решений во вкладке «Бот». */
 export type BotNode = "scan" | "strat" | "ai" | "sac" | "risk" | "order" | "track";
 
@@ -58,6 +60,12 @@ export interface OpsStatus {
   emergency: number;
   /** Последняя сверка с биржей (только live): проблемы вида "untracked:BTC/USDT". */
   reconcile?: { at: number; problems?: string[]; pending_orders?: number; error?: boolean } | null;
+  /** Что станет со счётом при BTC −20% (down) и +20% (up); loss_pct — худшее, доля капитала. */
+  stress?: { down: number; up: number; loss_pct: number; n: number; equity?: number } | null;
+  /** SAC против AI на одних и тех же вопросах: доли верных ответов; votes — есть ли у неё голос в Hybrid. null — модели нет. */
+  duel?: { n: number | null; need: number | null; sac: number | null; ai: number | null; proven: boolean | null; votes: boolean } | null;
+  /** Оркестратор AI за сутки: циклов, из них без запроса, монет увидел и о скольких спросил. */
+  orchestrator?: { cycles: number; skipped: number; seen: number; asked: number } | null;
   ts: string;
 }
 
@@ -67,6 +75,8 @@ export interface BotState {
     paused: boolean;
     /** Первый запуск: бот на паузе и ждёт, пока его настроят и включат. */
     first_run?: boolean;
+    /** Ждёт «Запустить» после запуска: launch, crash, crashes; null — не ждёт. */
+    hold?: string | null;
     paper: boolean;
     mode: string;
     profile: string | null;
@@ -126,6 +136,8 @@ export interface ProfileInfo {
   train_top_n: number;
   model_path: string;
   model_exists: boolean;
+  /** Есть прежняя версия этой модели — её можно вернуть. */
+  can_rollback: boolean;
   trained_at: string | null;
   active: boolean;
 }
@@ -209,20 +221,50 @@ export interface RiskPreset {
 }
 
 /** Фоновая задача бота. Прогресс приходит событиями job.progress, итог — job.done. */
-export type JobId = "backtest" | "train" | "tune" | "alpha_report" | "live_divergence" | "ai_isolation";
+export type JobId = "backtest" | "train" | "tune" | "alpha_report" | "live_divergence" | "ai_isolation" | "forecast_report";
 
-export interface JobDone {
+/** Проверка нейросети на отрезках истории, которых она не видела; после всех издержек. */
+export interface SacMetrics {
+  /** Типичная монета за все отрезки, %: нейросеть и «купить и держать». */
+  sac_pct?: number | null;
+  bh_pct?: number | null;
+  /** То же на монетах, которых не было в обучении. */
+  unseen_pct?: number;
+  /** Новая и прежняя модели на последнем отрезке — для сравнения. */
+  cmp_pct?: number;
+  prev_pct?: number | null;
+  coins?: number;
+  coins_profit?: number;
+  folds?: { from: number; to: number; sac_pct: number; bh_pct: number; win: boolean }[];
+  folds_won?: number;
+  /** Обыграла рынок, и это не случайность. */
+  passed?: boolean;
+  reasons?: string[];
+  /** Доля времени в сделке. */
+  in_market?: number;
+  trades?: number;
+  stops?: number;
+  worse?: boolean;
+}
+
+export interface JobDone extends Omit<SacMetrics, "coins"> {
   ok: boolean;
   error?: string;
   // бэктест
   n?: number;
   months?: number;
   timeframe?: string;
+  coins?: number;
+  /** У скольких стратегий хватило сделок, чтобы судить. */
+  enough?: number;
+  /** Сколько прошли проверку на случайность с поправкой на перебор стратегий. */
+  significant?: number;
   best?: { strategy: string; sharpe: number; trades: number } | null;
-  // обучение и тюнинг SAC
-  sac_pct?: number | null;
-  bh_pct?: number | null;
-  worse?: boolean;
+  /** Когда закончилась, секунды. */
+  at?: number;
+  // обучение, тюнинг SAC и бэктест: какой профиль и рынок
+  profile?: string;
+  market?: string;
   // отчёты
   output?: string;
 }
@@ -234,14 +276,13 @@ export interface JobState {
   done?: JobDone;
 }
 
-/** `GET /api/jobs`: занятые группы (sac, backtest, …), прогресс и наличие резервной копии модели. */
+/** `GET /api/jobs`: занятые группы (sac, backtest, …), прогресс и итоги последних запусков. */
 export interface JobsStatus {
   running: Record<string, string>;
   progress: Partial<Record<"backtest" | "train" | "tune", Record<string, unknown> | null>>;
-  rollback_available: boolean;
   profiles: ProfileInfo[];
-  /** Чью модель вернёт откат (последнее обучение). */
-  backup_profile: string | null;
+  /** Итог последнего запуска каждой задачи (хранит бот). */
+  last?: Partial<Record<JobId, JobDone>>;
 }
 
 /** Запись журнала изменений настроек (`GET /api/config/history`). */
@@ -258,6 +299,56 @@ export interface Alert {
   cooldown_min: number;
   /** critical — приходит всегда, даже в тихие часы. */
   level?: "critical" | "trade" | "info";
+}
+
+/** «Что с ботом»: разбор периода (bitbot.ops.diagnose). */
+export interface Diagnosis {
+  days: number;
+  findings: { level: "ok" | "info" | "warn" | "bad"; area: string; title: string; text: string }[];
+  timeline: { at: string; kind: "gap" | "start" | "stop" | "crash" | "setting"; text: string }[];
+  uptime: number;
+}
+/** Запрос к AI в журнале; вопрос и ответ приходят по одной записи. */
+export interface AiLogRow {
+  id: string;
+  ts: string;
+  provider: string;
+  model: string;
+  status: string;
+  error?: string;
+  symbols?: string[];
+  signals?: { symbol: string; action: string; confidence: number }[];
+  dropped?: { symbol: string | null; why: string[] }[];
+}
+export interface AiLogFull extends AiLogRow {
+  prompt: string;
+  answer: string;
+}
+
+/** Отбор монет профиля: оборот в $ и движение в % за сутки; 0 — без предела. */
+export interface CoinPick {
+  n: number;
+  min_volume: number;
+  max_volume: number;
+  min_range: number;
+  max_range: number;
+}
+export type CoinPicks = Record<string, { pick: CoinPick; default: CoinPick }>;
+/** Что взял бы профиль по рынку сейчас; fit — сколько монет прошло пределы. */
+export interface CoinPreview {
+  profile: string;
+  fit: number;
+  coins: CoinRow[];
+  /** Монеты этого же профиля, которые сегодня не берём из-за движения. */
+  out: CoinRow[];
+  out_n: number;
+  /** Сколько монет биржи в каждом профиле; каждая ровно в одном. */
+  classes: Record<string, number>;
+}
+export interface CoinRow {
+  symbol: string;
+  volume: number;
+  range: number;
 }
 
 export interface Symbols {
@@ -293,6 +384,8 @@ export interface SecretItem {
   status: "ok" | "warn" | "bad" | "unset" | "unchecked";
   message: string;
   checked_at: number | null;
+  /** Bybit: что ответила биржа о правах ключа; null — ещё не спрашивали. */
+  facts?: { withdraw: boolean; trade: boolean; ip_bound: boolean; until: string | null } | null;
 }
 
 /** Шаг входа в Telegram для чтения каналов (`POST /api/secrets/telethon/*`). */
@@ -399,8 +492,9 @@ export interface ModelInfo {
   /** candidate / validated — ждёт допуска; paper / canary / production — допущена; unregistered — не в реестре. */
   stage: string;
   model_id: string | null;
-  /** Проверка при обучении на отложенных данных: доходность SAC и «купить и держать», %. */
-  metrics: { sac_pct?: number; bh_pct?: number; worse?: boolean };
+  metrics: SacMetrics;
+  /** Закрытых сделок профиля, посчитанных автообучением (0, пока оно выключено). */
+  trades?: number;
 }
 
 export interface ModelsStatus {
@@ -435,6 +529,14 @@ export interface MetaStatus {
   /** Закрытые сделки без записи решения в журнале (доверенные каналы и т. п.). */
   unmatched: number;
   not_recorded: number;
+  /** Корзины уверенности: сколько обещал сигнал и сколько сделок вышло в плюс. */
+  bins?: { n: number; promised: number; won: number }[];
+  /** Доля прибыльных сделок, при которой бот выходит в ноль. */
+  break_even?: number | null;
+  /** Уверенность точнее, чем «всегда средняя частота». */
+  honest?: boolean | null;
+  /** Мета-модель прошла проверку и может решать. */
+  ready?: boolean;
 }
 
 export interface CommandResult {
@@ -450,6 +552,8 @@ export interface AiModel {
   free: boolean;
   strong: boolean;
   recommended: boolean;
+  /** Место в линейке поставщика: быстрая, сбалансированная, умная. */
+  tier: "fast" | "mid" | "smart";
 }
 
 export interface AiProvider {
@@ -484,4 +588,53 @@ export interface AiState {
 export interface AiChainChanges {
   /** Провайдер → модель, выбранная в «Профи». */
   models?: Record<string, string>;
+}
+
+// ── Люди с доступом (bitbot/storage/people.py) ───────────────────────────────
+
+export interface Person {
+  id: string;
+  name: string;
+  /** Ник из приглашения. */
+  username: string;
+  state: "invited" | "waiting" | "active" | "blocked" | "burned" | "expired";
+  until: number | null;
+  invite_until: number | null;
+  /** Telegram ID уже известен: доступ можно вернуть без новой ссылки. */
+  tg_bound: boolean;
+  tg_name: string;
+  tg_username: string;
+  asked: number | null;
+  last_login: number | null;
+}
+export interface People {
+  /** Имя Telegram-бота; null — бот не подключён, приглашать некуда. */
+  bot: string | null;
+  /** У приложения есть https-адрес: кабинет откроется с телефона. */
+  online: boolean;
+  people: Person[];
+}
+export interface Me {
+  role: "admin" | "member";
+  name?: string;
+  until?: number | null;
+}
+/** Имя, ник и фото из Telegram. */
+export interface Profile {
+  name: string | null;
+  username: string | null;
+  photo: string | null;
+}
+export interface Session {
+  id: string;
+  device: string;
+  at: number;
+  current: boolean;
+}
+export interface Signin {
+  code: string;
+  secret: string;
+  number: number;
+  url: string;
+  expires_in: number;
 }

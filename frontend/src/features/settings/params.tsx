@@ -50,7 +50,7 @@ export function AllParams({ go, basicOnly = false }: { go: (pane: Pane) => void;
   const [restartKeys, setRestartKeys] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [advanced, setAdvanced] = useState(false);
-  const [open, setOpen] = useState<Set<string>>(() => new Set(schema.slice(0, 1).map((d) => d.group)));
+  const [open, setOpen] = useState<Set<string>>(() => new Set());
 
   const groups = useMemo(() => {
     const out: [string, SettingDef[]][] = [];
@@ -130,7 +130,7 @@ export function AllParams({ go, basicOnly = false }: { go: (pane: Pane) => void;
       {!basicOnly && (
         <div className="row-tgl">
           <span>
-            Показать расширенные <Q tip="По умолчанию видны основные параметры. Расширенные — тонкая настройка фильтров, выхода, обучения и сервера." />
+            Показать расширенные <Q tip={`По умолчанию видны основные параметры. Расширенные — тонкая настройка фильтров, выхода, обучения и сервера. Ещё ${elsewhere} живут в своих блоках других вкладок: поиск находит и их.`} />
           </span>
           <Toggle on={advanced} label="Показать расширенные параметры" onChange={setAdvanced} />
         </div>
@@ -138,11 +138,6 @@ export function AllParams({ go, basicOnly = false }: { go: (pane: Pane) => void;
       <p className="cfg-legend">
         <span className="tag hot">сразу</span> без перезапуска · <span className="tag rst">перезапуск</span> после перезапуска бота
       </p>
-      {!needle && !basicOnly && elsewhere > 0 && (
-        <p className="cfg-legend">
-          Ещё {elsewhere} — в блоках вкладки «Стратегия»; найти любую можно поиском (⌘K).
-        </p>
-      )}
       <div className="cfg">
         {groups.map(([g, defs]) => {
           const rows = defs.filter(hit);
@@ -230,9 +225,11 @@ function HomeRow({ d, go }: { d: SettingDef; go: (pane: Pane) => void }) {
   const home = OWN_HOME[d.key];
   const setTab = useStore((s) => s.setTab);
   const openNode = useStore((s) => s.openNode);
+  const openCabinet = useStore((s) => s.openCabinet);
   const open = () => {
     if (home.tab === "settings" && home.pane) go(home.pane);
     else if (home.node) openNode(home.node);
+    else if (home.cab) openCabinet(home.cab);
     else setTab(home.tab);
   };
   return (

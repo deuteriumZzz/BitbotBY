@@ -14,7 +14,8 @@ export function NotifButton() {
   const seen = useStore((s) => s.seenFeed);
   const open = useStore((s) => s.notifOpen);
   const set = useStore((s) => s.openNotif);
-  const fresh = feed.filter((f) => f.id > seen && LOUD.has(f.kind)).length;
+  const asking = useStore((s) => s.people?.people.filter((p) => p.state === "waiting").length ?? 0);
+  const fresh = feed.filter((f) => f.id > seen && LOUD.has(f.kind)).length + asking;
   return (
     <button
       className="help-btn bell"
@@ -38,6 +39,8 @@ export function NotifSheet() {
   const open = useStore((s) => s.notifOpen);
   const set = useStore((s) => s.openNotif);
   const feed = useStore((s) => s.feed);
+  const people = useStore((s) => s.people);
+  const asking = people?.people.filter((p) => p.state === "waiting") ?? [];
   const close = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -61,6 +64,25 @@ export function NotifSheet() {
           </button>
         </div>
         <ul className="notif-list">
+          {asking.map((p) => (
+            <li key={p.id} className="ev ev-guard">
+              <time>{p.asked ? hhmm(new Date(p.asked * 1000)) : ""}</time>
+              <span className="dot" />
+              <p>
+                Ссылку для «{p.name}» открыли: {p.tg_username ? `@${p.tg_username}` : p.tg_name || "без ника"}.{" "}
+                <button
+                  className="lnk"
+                  type="button"
+                  onClick={() => {
+                    set(false);
+                    useStore.getState().openCabinet("people");
+                  }}
+                >
+                  Впустить?
+                </button>
+              </p>
+            </li>
+          ))}
           {feed.filter((f) => LOUD.has(f.kind)).map((f) => (
             <li key={f.id} className={`ev ev-${f.kind}`}>
               <time>{hhmm(new Date(f.at))}</time>
@@ -68,7 +90,7 @@ export function NotifSheet() {
               <p>{f.text}</p>
             </li>
           ))}
-          {!feed.some((f) => LOUD.has(f.kind)) && <li className="note-soon">Пока тихо: здесь сделки и срабатывания защит.</li>}
+          {!asking.length && !feed.some((f) => LOUD.has(f.kind)) && <li className="note-soon">Пока тихо: здесь сделки и срабатывания защит.</li>}
         </ul>
       </aside>
     </div>

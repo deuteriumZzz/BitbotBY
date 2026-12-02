@@ -1,22 +1,12 @@
-// Отчёты бота (только чтение): сводка по журналу решений, разбор одного решения
-// «данные → решение → исполнение → итог», проверка целостности базы сделок.
+// Проверки (только чтение): разбор одного решения «данные → решение → исполнение → итог»
+// и целостность базы сделок. Общий разбор — «Что с ботом» (diagnose.tsx).
 
 import { useState } from "react";
 
 import { api } from "../lib/api";
-import { Seg } from "../components/controls";
 import { EP } from "../api/endpoints";
 
-type Hours = 6 | 24 | 168;
-const HOURS: readonly (readonly [Hours, string])[] = [
-  [6, "6 ч"],
-  [24, "Сутки"],
-  [168, "Неделя"],
-];
-
-/** dev — инструменты разработчика (проверка базы, разбор решения) для «Настройки → Для разработчика». */
-export function ReportsCard({ dev = false }: { dev?: boolean }) {
-  const [hours, setHours] = useState<Hours>(24);
+export function ReportsCard() {
   const [decision, setDecision] = useState("");
   const [text, setText] = useState("");
   const [err, setErr] = useState("");
@@ -39,21 +29,11 @@ export function ReportsCard({ dev = false }: { dev?: boolean }) {
   return (
     <article className="card rep">
       <div className="card-h">
-        <h2>{dev ? "Проверки" : "Отчёты"}</h2>
+        <h2>Проверки</h2>
       </div>
-      {dev ? (
-        <button type="button" className="btn" disabled={busy} onClick={() => void run(EP.reportsDbcheck)}>
-          Проверить базу
-        </button>
-      ) : (
-        <div className="btn-row">
-          <Seg value={hours} options={HOURS} onChange={setHours} label="Период сводки" />
-          <button type="button" className="btn" disabled={busy} onClick={() => void run(EP.reportsDigest(hours))}>
-            Сводка
-          </button>
-        </div>
-      )}
-      {dev && (
+      <button type="button" className="btn" disabled={busy} onClick={() => void run(EP.reportsDbcheck)}>
+        Проверить базу
+      </button>
       <form
         className="btn-row rep-audit"
         onSubmit={(e) => {
@@ -66,7 +46,6 @@ export function ReportsCard({ dev = false }: { dev?: boolean }) {
           Разобрать решение
         </button>
       </form>
-      )}
       {err && <p className="err">{err}</p>}
       {text && <pre className="job-out">{text}</pre>}
     </article>

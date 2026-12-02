@@ -51,6 +51,7 @@ const EXIT_REASON: Record<string, string> = {
   atr_spike: "всплеск волатильности",
   dynamic_exit: "по сигналу на выход",
   signal_reversal: "сигнал развернулся",
+  sac_exit: "нейросеть решила выйти",
   regime_flip: "рынок развернулся против позиции",
   funding: "перегрев по фандингу",
   fear_greed: "крайний страх или жадность на рынке",
@@ -67,18 +68,17 @@ const READINESS_REASON: Record<string, string> = {
   unknown_mode: "неизвестный режим",
 };
 
-/** Подписи функций защиты и наблюдения: [ключ флага, название, что делает]. */
-const OPS_FLAG_INFO: Array<[string, string, string]> = [
-  ["WS_SHADOW_ENABLED", "WS-наблюдение за рынком", "Публичный поток Bybit параллельно REST: только метрики и тревоги, решений не принимает."],
-  ["AI_SANITIZE_PROMPT", "Очистка новостей для AI", "Заголовки новостей очищаются от управляющих символов и разметки ролей и помечаются как недоверенный текст."],
-  ["AI_STRICT_VALIDATION", "Строгая проверка ответов AI", "Ответ с лишними полями, выдуманными ценами или SL/TP не с той стороны отбрасывается."],
-  ["AI_RAG_CONTEXT", "Память решений в промпте", "В запрос к AI добавляется, чем заканчивались похожие решения бота."],
-  ["RISK_GATE_SHADOW", "Единый Risk Gate (тень)", "Вердикт общего риск-шлюза по каждому входу пишется в журнал, но сделки не блокирует."],
-  ["DB_BACKUP_ENABLED", "Ежедневная копия базы сделок", "Проверенная копия базы раз в сутки, хранятся последние 7."],
-  ["FUNDING_IN_PNL", "Funding в результате сделки", "Выплаты funding входят в итог сделки."],
-  ["SAC_V2_ENABLED", "SAC v2", "Новая версия нейросети SAC; торгует только после допуска в реестре."],
-  ["EVENT_STREAM_ENABLED", "Шина событий", "Копии записей журнала как отметки в Redis Stream."],
-  ["DATA_QUALITY_GATE", "Блокировка входа при плохих данных", "Нет входа по снимкам со статусом STALE/INVALID."],
+/** Функции защиты и наблюдения: [ключ флага, название, что делает, роль, почему выключено].
+ *  Роль: act — сама не пускает или делает работу; watch — только смотрит; ai — работает вместе с AI. */
+const OPS_FLAG_INFO: Array<[string, string, string, "act" | "watch" | "ai", string]> = [
+  ["DATA_QUALITY_GATE", "Нет сделок по плохим данным", "Свечи монеты устарели, битые или с дырами — по ней не входим.", "act", "вход не проверяет свечи"],
+  ["DB_BACKUP_ENABLED", "Копия базы сделок", "Проверенная копия раз в сутки и при запуске бота, хранятся последние 7.", "act", "копий нет"],
+  ["WS_SHADOW_ENABLED", "Второй поток цен", "Живой поток Bybit рядом с обычными запросами: сверяет цены и пришлёт тревогу, если поток замолчал. На сделки не влияет.", "watch", "не подключён"],
+  ["RISK_GATE_SHADOW", "Вторая проверка риска", "По каждой сделке пишет в журнал, пропустил бы её единый контроль риска. Сделки не блокирует.", "watch", "не ведётся"],
+  ["AI_SANITIZE_PROMPT", "Очистка новостей для AI", "Убирает из заголовков скрытые команды, чтобы новость не могла управлять AI.", "ai", "новости идут как есть"],
+  ["AI_STRICT_VALIDATION", "Строгая проверка ответов AI", "Ответ с лишними полями, выдуманной ценой или стопом не с той стороны отбрасывается.", "ai", "ответы не проверяются строго"],
+  ["AI_RAG_CONTEXT", "Память решений для AI", "В запрос к AI добавляется, чем кончились похожие решения бота.", "ai", "поможет, когда у AI накопятся сделки"],
+  ["FUNDING_IN_PNL", "Плата за удержание в итоге сделки", "Раз в несколько часов фьючерсы списывают или начисляют небольшую плату (funding). В Paper считается по настоящим ставкам биржи, в Live — по выплатам со счёта.", "act", "в Live сначала сверьте с биржей"],
 ];
 
 /** Защиты для обычного пользователя: [флаг, название, одна фраза, только наблюдает]. Технические флаги — в «Профи». */
@@ -104,28 +104,35 @@ export interface OpsLine {
   key: string;
   label: string;
   hint: string;
-  on: boolean;
+  state: "ok" | "watch" | "wait" | "off";
+  /** Статус словом. */
+  text: string;
+  /** Свежие данные или почему выключено. */
+  sub: string;
+  alarm: boolean;
 }
 
+const OPS_STATE = { ok: "работает", watch: "наблюдает", wait: "ждёт AI", off: "выключено" };
+
 /** Готовые к показу строки карточки «Защита и наблюдение». Неизвестные боту флаги пропускаются. */
-export function opsSummary(ops: OpsStatus): {
-  flags: OpsLine[];
-  ws: string | null;
-  wsAlarm: boolean;
-  backup: string | null;
-  backupAlarm: boolean;
-  emergency: number;
-} {
-  const flags = OPS_FLAG_INFO.filter(([k]) => k in ops.flags).map(([key, label, hint]) => ({ key, label, hint, on: !!ops.flags[key] }));
+export function opsSummary(ops: OpsStatus, aiReady: boolean): { lines: OpsLine[]; emergency: number } {
   const w = ops.ws;
-  const ws = w
-    ? w.silent.length
-      ? `молчат ${w.silent.length} из ${w.streams} потоков`
-      : `${w.streams} потоков в норме, p99 задержки ${w.lag_p99_ms === null ? "—" : `${Math.round(w.lag_p99_ms)} мс`}, переподключений ${w.reconnects}, пропусков ${w.gaps}`
-    : null;
   const b = ops.backup;
-  const backup = b ? (b.ok ? `последняя копия ${b.at.slice(0, 16).replace("T", " ")} UTC` : `копия не создана: ${b.error ?? "ошибка"}`) : null;
-  return { flags, ws, wsAlarm: !!w && w.silent.length > 0, backup, backupAlarm: !!b && !b.ok, emergency: ops.emergency };
+  const lines = OPS_FLAG_INFO.filter(([k]) => k in ops.flags).map(([key, label, hint, role, why]): OpsLine => {
+    const state = !ops.flags[key] ? "off" : role === "watch" ? "watch" : role === "ai" && !aiReady ? "wait" : "ok";
+    let sub = state === "off" ? why : state === "wait" ? "включится, когда добавите ключ AI" : "";
+    let alarm = false;
+    if (key === "WS_SHADOW_ENABLED" && state === "watch" && w) {
+      alarm = w.silent.length > 0;
+      sub = alarm ? `молчат ${w.silent.length} из ${w.streams} потоков` : `${w.streams} ${plural(w.streams, ["поток", "потока", "потоков"])} в норме${w.lag_p99_ms === null ? "" : `, задержка до ${Math.round(w.lag_p99_ms)} мс`}`;
+    }
+    if (key === "DB_BACKUP_ENABLED" && state === "ok" && b) {
+      alarm = !b.ok;
+      sub = b.ok ? `последняя — ${new Date(b.at).toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}` : `копия не создана: ${b.error ?? "ошибка"}`;
+    }
+    return { key, label, hint, state, text: OPS_STATE[state], sub, alarm };
+  });
+  return { lines, emergency: ops.emergency };
 }
 
 export const readinessReason = (code?: string | null): string =>
@@ -137,6 +144,11 @@ export const exitReason = (code?: string | null): string =>
 /** Причина сделки без служебных хвостов вроде «[SAC 64%, regime=trending_up]» — они для логов, не для человека. */
 export const plainReason = (s: string): string =>
   s
+    // Когда AI не дал объяснения, бот пишет служебную строку (signals/combiner.py).
+    .replace(/AI\+SAC agree, SAC (\d+%), regime=\S+/, "AI и нейросеть согласны, нейросеть уверена на $1")
     .replace(/\s*\[[^\]]*(?:=|%)[^\]]*\]/g, "")
     .replace(/\s{2,}/g, " ")
     .trim();
+
+/** Уверенность и вероятности — процентами: 0.6 → «60%». */
+export const share = (v: number) => `${Math.round(v * 100)}%`;

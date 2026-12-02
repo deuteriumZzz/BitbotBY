@@ -15,6 +15,8 @@ export interface IdleInput {
   ran?: boolean;
   /** Первый запуск: бот ждёт настройки и включения. */
   firstRun?: boolean;
+  /** Почему бот ждёт кнопки после запуска: launch, crash, crashes. */
+  hold?: string | null;
 }
 
 export interface IdleReason {
@@ -48,6 +50,12 @@ export function bestWindow(net: number[]): string | null {
   return best.len ? `${best.a}-${(best.a + best.len) % 24}` : null;
 }
 
+const HOLD: Record<string, string> = {
+  launch: "Бот включился, но сам торговлю не начинает.",
+  crash: "Был сбой, бот поднялся сам.",
+  crashes: "Больше трёх сбоев за час: посмотрите «Аналитика → Что с ботом».",
+};
+
 const ORDER: BotNode[] = ["scan", "strat", "ai", "sac", "risk", "order", "track"];
 
 /** null — молчать не о чем: сделка только что открыта. Порядок проверок — от причины, которая перекрывает остальные. */
@@ -57,9 +65,15 @@ export function idleReason(x: IdleInput): IdleReason | null {
     return {
       tone: "warn",
       title: "Бот ещё не запущен",
-      detail: "Первый запуск: проверьте ключи и риск, затем включите переключатель «Работает» вверху.",
+      detail: "Первый запуск: проверьте ключи и риск, затем нажмите «Запустить».",
     };
-  if (x.paused) return { tone: "warn", title: "Пауза", detail: "Новые входы остановлены, открытые позиции сопровождаются. Снимите паузу переключателем вверху." };
+  if (x.paused && x.hold)
+    return {
+      tone: "warn",
+      title: "Ждёт кнопки «Запустить»",
+      detail: `${HOLD[x.hold] ?? HOLD.launch} Открытые сделки он уже ведёт.`,
+    };
+  if (x.paused) return { tone: "warn", title: "Пауза", detail: "Новых сделок нет, открытые бот ведёт. Продолжить — кнопка «Запустить»." };
   if (!inHours(x.hours, x.hourUtc))
     return {
       tone: "warn",
