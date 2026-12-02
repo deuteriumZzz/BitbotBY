@@ -2886,3 +2886,6 @@ button.path-bar:focus-visible{outline:2px solid var(--c-ink);outline-offset:2px}
   .ch-wrap .ch-ex-open{flex-direction:row;align-items:center;gap:12px;text-align:left}
   .ch-wrap .ch-ex-key{margin-left:auto}
 }
+
+/* Значки прогноза висят на нижней кромке «Решения»: место под них */
+.ch-wrap{padding-bottom:20px}

@@ -982,7 +982,7 @@ function route(method: string, path: string, body: unknown): unknown {
     case "GET /api/auth/me":
       return guest === "member" ? { role: "member", name: "Сергей", until: daysAgo(-60) } : fail(401, "unauthorized", "Войдите ещё раз.");
     case "GET /api/auth/profile":
-      return { name: guest ? "Сергей" : "Дмитрий", username: "demo_user", photo: null };
+      return { name: guest ? "Сергей" : "Алекс", username: "demo_user", photo: null };
     case "GET /api/auth/sessions":
       return sessions;
     case "DELETE /api/auth/sessions":
@@ -1028,7 +1028,7 @@ function route(method: string, path: string, body: unknown): unknown {
     case "GET /api/secrets":
       return secrets;
     case "POST /api/secrets/telegram/chat":
-      return { chats: [{ id: "123456789", name: "Дмитрий" }] };
+      return { chats: [{ id: "123456789", name: "Алекс" }] };
     case "GET /api/setup": {
       const has = (id: string) => Boolean(secrets.find((s) => s.service === id)?.fields.every((f) => f.set || f.optional));
       return { keys_in_app: true, bybit: has("bybit"), telegram: has("telegram") };
