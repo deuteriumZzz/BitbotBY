@@ -26,6 +26,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 from bitbot.config import flags
 from bitbot.config.settings import Config
 from bitbot.ops.emergency import DEFAULT_PATH, EmergencyControl, plan
+from bitbot.risk.stress import margin, portfolio_stress
 
 logger = logging.getLogger(__name__)
 
@@ -170,6 +171,82 @@ async def db_backup_loop(
         await sleep(max(1.0, Config.DB_BACKUP_INTERVAL_H) * 3600)
 
 
+# ── Выключатели из приложения ─────────────────────────────────────────────────
+SWITCH_S = 2.0
+PULSE_S = 30.0  # отметка «процесс жив» для RuntimeConfig.hold_on_start
+
+# Функции, у которых есть своя фоновая задача: флаг → где она лежит у бота.
+_SWITCH_TASKS: Dict[str, str] = {
+    "WS_SHADOW_ENABLED": "_ws_task",
+    "DB_BACKUP_ENABLED": "_backup_task",
+    "AI_RAG_CONTEXT": "_rag_task",
+}
+
+
+def _start_switch(bot: Any, key: str) -> "asyncio.Task[None]":
+    loops: Dict[str, Callable[[Any], Any]] = {
+        "WS_SHADOW_ENABLED": ws_shadow_loop,
+        "DB_BACKUP_ENABLED": db_backup_loop,
+        "AI_RAG_CONTEXT": rag_refresh_loop,
+    }
+    return asyncio.create_task(loops[key](bot))
+
+
+def apply_switches(bot: Any, defaults: Dict[str, bool]) -> List[str]:
+    """Приводит бота к выключателям из приложения; возвращает, что изменилось.
+
+    Весь код читает `Config.<флаг>` в момент работы, поэтому достаточно менять его. Функции со
+    своей задачей запускаются и останавливаются здесь же.
+    """
+    changed = []
+    for key in flags.SWITCHES:
+        # Плату за удержание в live ещё не сверили с биржей: сама там не включается.
+        base = Config.PAPER_TRADING if key == "FUNDING_IN_PNL" else defaults[key]
+        want = bot._runtime_config.hot(key, base)
+        if isinstance(want, bool) and want is not (getattr(Config, key) is True):
+            setattr(Config, key, want)
+            changed.append(key)
+    for key, attr in _SWITCH_TASKS.items():
+        task = getattr(bot, attr, None)
+        if getattr(Config, key) is True and task is None:
+            setattr(bot, attr, _start_switch(bot, key))
+        elif getattr(Config, key) is not True and task is not None:
+            task.cancel()
+            setattr(bot, attr, None)
+            if key == "WS_SHADOW_ENABLED":
+                bot.ws_stream = None
+            elif key == "AI_RAG_CONTEXT":
+                bot.rag = None
+    return changed
+
+
+async def switches_loop(
+    bot: Any,
+    defaults: Dict[str, bool],
+    *,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> None:
+    """Подхватывает выключатели без перезапуска и сразу сообщает приложению."""
+    beat = 0.0
+    follow = 0  # соединению нужно время подняться: досылаем статус ещё несколько раз
+    while True:
+        await sleep(SWITCH_S)
+        try:
+            if time.monotonic() - beat >= PULSE_S:
+                beat = time.monotonic()
+                bot._runtime_config.pulse()
+            changed = apply_switches(bot, defaults)
+            if changed:
+                logger.info("Выключатели из приложения: %s", ", ".join(changed))
+                run_config_record(bot, event="switch", changed=changed)
+                follow = 4
+            if follow:
+                follow -= 1
+                bot.publish_ops_status()
+        except Exception as exc:  # noqa: BLE001 — прежние значения остаются
+            logger.warning("Switches not applied: %s", exc)
+
+
 # ── Состояние защиты и наблюдения (для приложения и журнала) ───────────────────
 def ops_status(bot: Any) -> Dict[str, Any]:
     """Что сейчас включено и как себя чувствует наблюдение: флаги, WS, копия БД, аварийный уровень.
@@ -203,25 +280,101 @@ def ops_status(bot: Any) -> Dict[str, Any]:
         "mode": "paper" if Config.PAPER_TRADING else "live",
         "prompt_version": prompt_version(),
         "flags": flags.current(Config),
-        "forecaster": Config.FORECASTER,
+        "forecaster": bot._runtime_config.get_forecaster(),
         "ws": ws,
         "backup": getattr(bot, "_last_backup", None),
         "emergency": level,
         "reconcile": getattr(bot, "_reconcile_last", None),
+        "stress": stress_now(bot),
+        "duel": sac_duel_status(bot),
+        "orchestrator": bot._runtime_config.get_orchestrator_today(),
         "ts": datetime.now(timezone.utc).isoformat(),
     }
 
 
-def run_config_record(bot: Any) -> Dict[str, Any]:
-    """Запись `run_config` в журнал при старте: какие флаги были включены с этого момента.
+def sac_duel_status(bot: Any) -> Optional[Dict[str, Any]]:
+    """Счёт SAC против AI и голосует ли она сейчас в Hybrid; None — модели нет."""
+    try:
+        model = bot.combiner.sac.model_id
+        if not model:
+            return None
+        duel = bot.sac_duel if bot.sac_duel.get("model") == model else {}
+        score = {k: duel.get(k) for k in ("n", "need", "sac", "ai", "proven")}
+        return {**score, "votes": bool(bot._sac_can_argue())}
+    except Exception as exc:  # noqa: BLE001 — статус не должен падать
+        logger.debug("duel status failed: %s", exc)
+        return None
+
+
+def run_config_record(bot: Any, **extra: Any) -> Dict[str, Any]:
+    """Запись `run_config` в журнал при старте и смене: какие флаги включены с этого момента.
 
     По ней статистику «до» и «после» включения флагов можно разделить (журнал append-only).
     """
     st = ops_status(bot)
     rec = {k: st[k] for k in ("mode", "prompt_version", "flags", "forecaster")}
     with contextlib.suppress(Exception):
-        bot._ledger_write("run_config", **rec)
+        bot._ledger_write("run_config", **rec, **extra)
     return rec
+
+
+COINS_RETRY_S = 3600.0
+
+
+async def coin_classes_loop(
+    bot: Any, *, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
+) -> None:
+    """Раз в сутки обновляет справочник «блючип / альткоин / мем» (`market/coin_classes`)."""
+    from bitbot.market import coin_classes  # noqa: PLC0415
+
+    while True:
+        if coin_classes.stale():
+            try:
+                await coin_classes.refresh()
+            except Exception as exc:  # noqa: BLE001 — работает прежний справочник
+                logger.warning("Coin classes refresh failed: %s", exc)
+        await sleep(COINS_RETRY_S)
+
+
+META_REFRESH_S = 1800.0
+
+
+async def meta_gate_loop(
+    bot: Any, *, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
+) -> None:
+    """Раз в 30 минут переучивает мета-модель на закрытых сделках и отдаёт исполнителю.
+
+    Пока сделок мало или проверка не пройдена, исполнитель работает как без неё.
+    """
+    from bitbot.research import meta_gate  # noqa: PLC0415
+
+    while True:
+        try:
+            path = str(getattr(getattr(bot, "ledger", None), "path", "") or "")
+            gate = await asyncio.to_thread(meta_gate.fit, path)
+            bot._executor.meta_gate = gate
+        except Exception as exc:  # noqa: BLE001 — прежняя модель остаётся
+            logger.warning("Meta gate refresh failed: %s", exc)
+        await sleep(META_REFRESH_S)
+
+
+def stress_now(bot: Any) -> Optional[Dict[str, Any]]:
+    """Что станет со счётом при BTC ±20% — для экрана риска."""
+    try:
+        held = {s: dict(p) for s, p in bot._monitored.items() if p is not None}
+        free = (
+            bot.portfolio_manager.current_balance
+            if Config.PAPER_TRADING
+            else bot._live_balance_cache
+        )
+        equity = float(free) + margin(held)
+        return {
+            **portfolio_stress(held, equity, bot.corr_filter.returns),
+            "equity": round(equity, 2),
+        }
+    except Exception as exc:  # noqa: BLE001 — статус не должен падать
+        logger.debug("stress status failed: %s", exc)
+        return None
 
 
 # ── RAG по Ledger ─────────────────────────────────────────────────────────────
@@ -236,7 +389,8 @@ async def ai_scoreboard_loop(
     path: Optional[str] = None,
 ) -> None:
     """Раз в 30 минут сверяет прогнозы AI со свечами (табло честности) и обновляет
-    список провайдеров, которые не лучше монетки (`bot.ai_untrusted`)."""
+    список провайдеров, которые не лучше монетки (`bot.ai_untrusted`), и счёт
+    «SAC против AI» (`bot.sac_duel`): от него зависит голос SAC в Hybrid."""
     from bitbot.research import ai_scoreboard as sb  # noqa: PLC0415
 
     async def fetch(symbol: str, tf: str, since: int, limit: int) -> Any:
@@ -250,6 +404,7 @@ async def ai_scoreboard_loop(
                 ledger_path or "data/decision_ledger.jsonl", fetch
             )
             bot.ai_untrusted = sb.untrusted(summary)
+            bot.sac_duel = sb.read_duel(bot.combiner.sac.model_id)
         except (
             Exception
         ) as exc:  # noqa: BLE001 — прежний список остаётся, цикл не падает

@@ -1,6 +1,7 @@
 """Настройки бота по умолчанию: класс Config читает каждый параметр из окружения."""
 
 import os
+import re
 from dataclasses import dataclass, field
 from typing import List
 
@@ -56,35 +57,34 @@ JUNK_BASES: frozenset[str] = frozenset(
         "BILL",
         "XPL",
         "ASTER",
-        # Недоступны на Bybit linear
-        "ZEC",
-        "LAB",
-        "SPCX",
-        "M",
-        "MU",
-        "BEAT",
-        "FARTCOIN",
-        "SNDK",
     }
 )
 
-# Тикеры с такими префиксами — мусор (1000PEPE, 1000SHIB и т.д.)
+# Классы контрактов Bybit (symbolType), которые не криптовалюта
+NON_CRYPTO_TYPES: frozenset[str] = frozenset(
+    {"stock", "ETF", "commodity", "forex", "xstocks"}
+)
+
+# Дешёвые монеты биржа торгует пачками: 1000LUNC, 1000XEC. Мусор, кроме мемкоинов:
+# 1000PEPE и SHIB1000 — обычные PEPE и SHIB (см. coin_name).
 JUNK_PREFIXES: tuple[str, ...] = ("1000", "10000", "100000")
 
-# Мемкоины — исключаются из всех сканов независимо от режима сезона
+# Мемкоины: торгует только профиль «Мемкоины», из остальных сканов исключаются.
+# Имена без приставки 1000 — сравнивать через coin_name().
 MEME_COIN_BASES: frozenset[str] = frozenset(
-    {
-        "DOGE",
-        "SHIB",
-        "PEPE",
-        "FLOKI",
-        "BONK",
-        "WIF",
-        "MEME",
-        "NEIRO",
-        "MOG",
-    }
+    (
+        "DOGE SHIB PEPE FLOKI BONK WIF MEME NEIRO NEIROCTO MOG "
+        "POPCAT BRETT PNUT MEW BOME TURBO FARTCOIN GOAT MOODENG DOGS "
+        "BABYDOGE TOSHI PENGU GIGA SPX CHILLGUY ACT BAN VINE MELANIA "
+        "TRUMP USELESS CAT MYRO PONKE HIPPO SLERF MUBARAK TST BROCCOLI "
+        "PIPPIN DEGEN RATS SUNDOG MICHI WEN COQ "
+    ).split()
 )
+
+
+def coin_name(base: str) -> str:
+    """Имя монеты без размера пачки: 1000PEPE, SHIB1000, 1000000MOG → PEPE, SHIB, MOG."""
+    return re.sub(r"^10{3,}(?=[A-Z])|(?<=[A-Z])10{3,}$", "", base)
 
 
 @dataclass
@@ -129,6 +129,11 @@ class Config:
     # (с учётом плеча) как множитель баланса. 0 или меньше — отключено.
     # По умолчанию 1.5x — заметно туже, чем текущий незащищённый худший случай
     # (MAX_POSITIONS x Half-Kelly 20% x LEVERAGE_MAX может доходить до ~3x).
+    # Переключатели из приложения (меняются сразу, см. config/registry).
+    AI_ORCHESTRATOR: bool = os.getenv("AI_ORCHESTRATOR", "false").lower() == "true"
+    META_GATE: bool = os.getenv("META_GATE", "false").lower() == "true"
+    STRESS_LIMIT: float = float(os.getenv("STRESS_LIMIT", "0"))
+    LIVE_CAPITAL_SHARE: float = float(os.getenv("LIVE_CAPITAL_SHARE", "1"))
     MAX_PORTFOLIO_EXPOSURE: float = float(os.getenv("MAX_PORTFOLIO_EXPOSURE", "1.5"))
 
     # ── Strategy ───────────────────────────────────────────────────────────
@@ -193,16 +198,16 @@ class Config:
     #   AI_RAG_CONTEXT       — в промпт добавляется «что было в похожих случаях» из Ledger;
     #   AI_STRICT_VALIDATION — ответ LLM проходит строгую схему (лишние поля/выдуманные цены — отказ);
     #   FORECASTER           — chronos | timesfm (используется, если включён переключатель Chronos).
-    # Funding в PnL сделки (backend/bitbot/execution/funding.py): выключен — меняет учёт результата.
+    # Funding в PnL сделки (backend/bitbot/execution/funding.py): в paper включён, в live —
+    # после сверки знака с биржей.
     # Шина событий: копии записей Ledger как компактные отметки.
     EVENT_STREAM_ENABLED: bool = (
         os.getenv("EVENT_STREAM_ENABLED", "false").lower() == "true"
     )
-    # SAC v2 вместо v1 (backend/bitbot/ml/sac_v2_policy.py): модель из train_sac_v2; допуск через реестр.
-    SAC_V2_ENABLED: bool = os.getenv("SAC_V2_ENABLED", "false").lower() == "true"
-    SAC_V2_MODEL_PATH: str = os.getenv("SAC_V2_MODEL_PATH", "models/sac_v2.zip")
-    FUNDING_IN_PNL: bool = os.getenv("FUNDING_IN_PNL", "false").lower() == "true"
-    PAPER_FUNDING_RATE_8H: float = float(os.getenv("PAPER_FUNDING_RATE_8H", "0.0001"))
+    FUNDING_IN_PNL: bool = (
+        os.getenv("FUNDING_IN_PNL", os.getenv("PAPER_TRADING", "false")).lower()
+        == "true"
+    )
     # Реализм paper-биржи (adapters/exchange/paper.py): проскальзывание против нас
     # (доля цены) и задержка исполнения. 0 — paper как раньше; калибровать по live.
     PAPER_SLIPPAGE_PCT: float = float(os.getenv("PAPER_SLIPPAGE_PCT", "0"))
@@ -383,6 +388,11 @@ class Config:
     # Circuit breaker: остановить бота после N подряд убыточных сделок (0 = выключен)
     CIRCUIT_BREAKER_LOSSES: int = int(os.getenv("CIRCUIT_BREAKER_LOSSES", "3"))
 
+    # После сбоя торговать дальше без нажатия «Запустить» (RuntimeConfig.hold_on_start)
+    AUTO_RESUME: bool = os.getenv("AUTO_RESUME", "false").lower() == "true"
+    # Выключено — бот не пишет в Telegram ничего, кроме входа, приглашений и вопросов о сделке
+    TELEGRAM_NOTIFY: bool = os.getenv("TELEGRAM_NOTIFY", "true").lower() == "true"
+
     # ── Monitoring ────────────────────────────────────────────────────────────
     # Порт HTTP health-сервера (GET /health, GET /metrics)
     # 0 = выключен
@@ -448,18 +458,15 @@ class Config:
     # ── Online Learning ────────────────────────────────────────────────────
     # Режим автообучения SAC-модели на реальных сделках:
     #   disabled — выключено (вручную: ./bitbot job train)
-    #   online   — gradient steps после каждой сделки [РИСКОВАННО, только эксперименты]
     #   periodic — полный ретрейн в фоне каждые N сделок [РЕКОМЕНДУЕТСЯ]
-    #   hybrid   — periodic + динамические веса стратегий в реальном времени
     # По умолчанию выключено: автоматическая подмена модели без Shadow/Paper-ворот
     # недопустима.
+    # Обучение SAC: сколько учить и сколько истории нужно монете
+    TOTAL_TIMESTEPS: int = int(os.getenv("TOTAL_TIMESTEPS", "50000"))
+    TRAIN_MIN_CANDLES: int = int(os.getenv("TRAIN_MIN_CANDLES", "2880"))
     ONLINE_LEARNING_MODE: str = os.getenv("ONLINE_LEARNING_MODE", "disabled")
-    # Количество закрытых сделок до запуска переобучения (для periodic/hybrid)
+    # Количество закрытых сделок до запуска переобучения (для periodic)
     ONLINE_LEARNING_TRIGGER: int = int(os.getenv("ONLINE_LEARNING_TRIGGER", "50"))
-    # Шаги градиента за один online-апдейт (для режима online)
-    ONLINE_LEARNING_GRADIENT_STEPS: int = int(
-        os.getenv("ONLINE_LEARNING_GRADIENT_STEPS", "50")
-    )
 
     # ── Backtest ───────────────────────────────────────────────────────────
     # Доля данных, отложенная для out-of-sample теста (0.2 = последние 20%)
@@ -578,14 +585,6 @@ class Config:
                     "Получить: console.anthropic.com / platform.deepseek.com / "
                     "platform.openai.com / console.groq.com / "
                     "aistudio.google.com"
-                )
-
-        # Файл SAC-модели обязателен для режимов dqn/hybrid
-        if self.MODE in ("dqn", "hybrid"):
-            if not os.path.exists(self.SAC_MODEL_PATH):
-                raise ValueError(
-                    f"SAC model not found: {self.SAC_MODEL_PATH}. "
-                    f"Train it first: ./bitbot job train"
                 )
 
 

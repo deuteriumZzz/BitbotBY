@@ -38,6 +38,7 @@ def _make_cfg(paper: bool = True, max_pos: int = 5, max_corr: float = 0.0) -> Ma
     cfg.MAX_CORRELATION = max_corr
     cfg.DEFAULT_STRATEGY = "rsi"
     cfg.RISK_PER_TRADE = 0.01
+    cfg.MAX_POSITION_SIZE = 1.0
     cfg.TIMEFRAME = "15m"
     cfg.COMMISSION_RATE = 0.001
     cfg.AUTO_EXECUTE = True
@@ -252,11 +253,6 @@ class TestSizing:
         executor, _ = _make_executor()
         cfg = _make_cfg()
         cfg.RISK_PER_TRADE = 0.01
-        executor.configure_risk(
-            max_positions=cfg.MAX_POSITIONS,
-            risk_per_trade=0.01,
-            drawdown_scale_enabled=True,
-        )
 
         with patch("bitbot.execution.order_executor.Config", cfg):
             qty = executor._size_position(

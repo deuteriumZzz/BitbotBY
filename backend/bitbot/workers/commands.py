@@ -12,10 +12,14 @@ from __future__ import annotations
 import asyncio
 import hmac
 import logging
-from typing import Any, Dict
+from dataclasses import replace
+from typing import Any, Dict, List
+
+import ccxt
 
 from bitbot.config import keys
 from bitbot.config.settings import Config
+from bitbot.market.market_scanner import PROFILES, CoinStat
 from bitbot.storage.bot_bus import Handler, emit, error
 from bitbot.workers.jobs import JobRunner
 
@@ -35,6 +39,9 @@ class BotCommands:
     def _r(self) -> Any:
         return self._bot.redis.redis_client
 
+    def release_stale_jobs(self) -> None:
+        self._jobs.release_stale()
+
     def handlers(self) -> Dict[str, Handler]:
         return {
             "pause": self.pause,
@@ -48,6 +55,7 @@ class BotCommands:
             "run_job": self.run_job,
             "rollback_model": self.rollback_model,
             "model_status": self.model_status,
+            "coins_preview": self.coins_preview,
             "approve_model": self.approve_model,
             "emergency": self.emergency,
         }
@@ -70,15 +78,63 @@ class BotCommands:
 
     async def run_job(self, args: Dict[str, Any]) -> Dict[str, Any]:
         """Фоновая задача из меню Telegram: бэктест, обучение, тюнинг, отчёты."""
-        return self._jobs.start(str(args.get("job", "")), str(args.get("profile", "")))
+        try:
+            months, coins = int(args.get("months") or 3), int(args.get("coins") or 5)
+        except (TypeError, ValueError):
+            months = coins = 0  # отклонит проверка выбора
+        return self._jobs.start(
+            str(args.get("job", "")), str(args.get("profile", "")), months, coins
+        )
 
     async def rollback_model(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        return self._jobs.rollback()
+        return self._jobs.rollback(str(args.get("profile", "")))
 
     async def model_status(self, args: Dict[str, Any]) -> Dict[str, Any]:
         return await asyncio.to_thread(
             self._jobs.models
         )  # отпечаток файла — чтение с диска
+
+    async def coins_preview(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        """Какие монеты возьмёт профиль с таким отбором: биржа сейчас, ничего не меняется."""
+        bot, rc = self._bot, self._bot._runtime_config
+        profile = str(args.get("profile", ""))
+        try:
+            pick = rc.get_coin_pick(profile).changed(dict(args.get("pick") or {}))
+        except ValueError as exc:
+            return error("bad_pick", str(exc))
+        if profile not in PROFILES:
+            return error("bad_profile", "Профиль — bluechip, altcoin или meme.")
+        board = await bot.scanner.board(pick.n if profile == "bluechip" else None)
+        excluded = rc.get_excluded_symbols()
+        mine = [c for c in board[profile] if c.symbol not in excluded]
+        fit = [c for c in mine if pick.fits(c.volume, c.range_pct)]
+        # Монеты этого же профиля, которые сегодня не берём: слишком разогнаны или слишком
+        # тихие. В другой профиль они не переходят — их просто никто не торгует.
+        calm = replace(pick, min_range=0.0, max_range=0.0)
+        out = [
+            c
+            for c in mine
+            if calm.fits(c.volume, c.range_pct) and not pick.fits(c.volume, c.range_pct)
+        ]
+
+        def rows(coins: List[CoinStat]) -> List[Dict[str, Any]]:
+            return [
+                {
+                    "symbol": c.symbol,
+                    "volume": round(c.volume),
+                    "range": round(c.range_pct, 1),
+                }
+                for c in coins
+            ]
+
+        return {
+            "profile": profile,
+            "fit": len(fit),
+            "coins": rows(fit[: pick.n]),
+            "out": rows(out[:12]),
+            "out_n": len(out),
+            "classes": {p: len(v) for p, v in board.items()},
+        }
 
     async def approve_model(self, args: Dict[str, Any]) -> Dict[str, Any]:
         return await asyncio.to_thread(self._jobs.approve, str(args.get("profile", "")))
@@ -89,8 +145,7 @@ class BotCommands:
         return {"paused": True}
 
     async def resume(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        self._bot._runtime_config.set_paused(False)
-        self._bot._runtime_config.mark_setup_done()
+        self._bot._runtime_config.resume_by_owner()
         emit(self._r, "cycle", {"state": "scan"})
         return {"paused": False}
 
@@ -251,6 +306,9 @@ class BotCommands:
             refused = self._check_pin(str(args.get("pin", "")))
             if refused:
                 return refused
+            refused = await self._check_live_key()
+            if refused:
+                return refused
         self._bot._runtime_config.apply_paper_trading(paper)
         await self._bot._handle_mode_switch()
         await self._bot.telegram.notify(
@@ -260,6 +318,28 @@ class BotCommands:
         )
         emit(self._r, "account.mode", {"paper": paper})
         return {"paper": paper, "changed": True}
+
+    async def _check_live_key(self) -> "Dict[str, Any] | None":
+        """None — Bybit отдаёт баланс по ключу бота. Иначе Live не включаем.
+
+        В Paper бот работает и с просроченным ключом на публичных данных; в Live с ним
+        не открыть и не закрыть ни одной сделки.
+        """
+        try:
+            if await self._bot.api.get_balance():
+                return None
+        except ccxt.AuthenticationError:
+            return error(
+                "key_rejected",
+                "Bybit не принимает ключ — Live не включён. Замените ключ и "
+                "перезапустите бота.",
+            )
+        except Exception as e:
+            logger.warning("Live preflight failed: %s", e)
+        return error(
+            "exchange_unreachable",
+            "Bybit не отдал баланс — Live не включён. Попробуйте ещё раз.",
+        )
 
     def _check_pin(self, provided: str) -> "Dict[str, Any] | None":
         """None — PIN верный. Иначе ответ об ошибке.

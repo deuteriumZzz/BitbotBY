@@ -33,13 +33,24 @@ MODE_SPECS: Dict[str, ModeSpec] = {
     "local": ModeSpec("local", "Локальные стратегии", ("local",), False, False),
     "ai": ModeSpec("ai", "AI", ("ai", "context"), False, True),
     "dqn": ModeSpec("dqn", "SAC", ("sac", "context"), True, False),
-    "hybrid": ModeSpec("hybrid", "Hybrid AI+SAC", ("ai", "sac", "context"), True, True),
+    # SAC в Hybrid необязательна: голос она получает, только когда докажет, что точнее AI
+    # (research/ai_scoreboard.duel). До этого решает один AI.
+    "hybrid": ModeSpec(
+        "hybrid", "Hybrid AI+SAC", ("ai", "sac", "context"), False, True
+    ),
 }
 
 
 def requires_sac(mode: str) -> bool:
+    """Без модели SAC режим решать не может."""
     spec = MODE_SPECS.get(mode)
     return bool(spec and spec.needs_sac)
+
+
+def uses_sac(mode: str) -> bool:
+    """SAC в этом режиме может открывать и вести сделки."""
+    spec = MODE_SPECS.get(mode)
+    return bool(spec and "sac" in spec.policies)
 
 
 def readiness(

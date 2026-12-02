@@ -48,12 +48,11 @@ def takes_part(mode: str, node: str) -> bool:
     return True
 
 
-
 _FC_NAME = {"chronos": "Chronos", "timesfm": "TimesFM"}
 
 
 def _forecast_note(sig: dict[str, Any], side: str) -> str:
-    """«прогноз Chronos: согласен (+0.05)» — как прогнозист поправил уверенность сделки."""
+    """«прогноз Chronos: согласен (+5%)» — как прогнозист поправил уверенность сделки."""
     name = _FC_NAME.get(str(sig.get("forecaster") or ""))
     d = sig.get("chronos_signal")
     if not name or d in (None, "off"):
@@ -61,7 +60,8 @@ def _forecast_note(sig: dict[str, Any], side: str) -> str:
     if d == "neutral":
         return f"прогноз {name}: без направления"
     agree = (d == "up") == (side == "long")
-    return f"прогноз {name}: {'согласен (+0.05)' if agree else 'против (−0.15)'}"
+    return f"прогноз {name}: {'согласен (+5%)' if agree else 'против (−15%)'}"
+
 
 def _step(node: str, ok: Optional[bool], text: str) -> Step:
     return {"node": node, "ok": ok, "text": text[:200]}
@@ -95,14 +95,17 @@ class DecisionTrace:
     :param mode: Текущий MODE бота (local/ai/dqn/hybrid), спрашивается в начале
         цикла.
     :param store: Куда отдать итог цикла (Redis + событие); None — никуда.
+    :param notes: Почему AI или SAC в этом цикле молчали: {"ai"|"sac": текст}.
     """
 
     def __init__(
         self,
         mode: Callable[[], str],
         store: Optional[Callable[[Dict[str, Any]], None]] = None,
+        notes: Callable[[], Dict[str, str]] = dict,
     ) -> None:
         self._mode_fn = mode
+        self._notes = notes
         self._store = store
         self._reset("idle")
 
@@ -283,7 +286,11 @@ class DecisionTrace:
                 n["ai"] = _step(
                     "ai",
                     None,
-                    "ответа нет" if cand else "не спрашивали — нет кандидатов",
+                    (
+                        self._notes().get("ai", "ответа нет")
+                        if cand
+                        else "не спрашивали — нет кандидатов"
+                    ),
                 )
 
         if not takes_part(m, "sac"):
@@ -299,7 +306,7 @@ class DecisionTrace:
                     f"{got} {_plural(got, 'сигнал', 'сигнала', 'сигналов')}",
                 )
                 if got
-                else _step("sac", None, "сигналов нет")
+                else _step("sac", None, self._notes().get("sac", "сигналов нет"))
             )
 
         n["risk"] = self._risk()
@@ -346,7 +353,7 @@ class DecisionTrace:
         src = self._source(sig) if sig else ("local" if self._mode == "local" else "ai")
         m = self._mode
         conf = sig.get("confidence", pos.get("confidence"))
-        conf_txt = f" · {conf:.2f}" if isinstance(conf, (int, float)) else ""
+        conf_txt = f" · {conf:.0%}" if isinstance(conf, (int, float)) else ""
         strat = str(sig.get("strategy") or pos.get("strategy") or "")
         word = "LONG" if side == "long" else "SHORT"
 
@@ -387,7 +394,7 @@ class DecisionTrace:
         elif src in ("sac", "hybrid"):
             steps.append(_step("sac", True, str(sig.get("reasoning") or "сигнал SAC")))
         else:
-            steps.append(_step("sac", None, "сигнала не дал"))
+            steps.append(_step("sac", None, self._notes().get("sac", "сигнала не дал")))
         fc = _forecast_note(sig, side)
         if fc:
             last = steps[-1]

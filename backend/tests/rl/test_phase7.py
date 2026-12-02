@@ -7,7 +7,6 @@ import pytest
 from bitbot.domain import trading_modes as tm
 from bitbot.ml import dataset as ds
 from bitbot.ml import evaluation as ev
-from bitbot.ml.env_v2 import ExposureSim, simulate
 from bitbot.ml.model_registry import ModelRegistry, PromotionError
 
 WF_OK = {"walk_forward": {"passed": True, "n_folds": 3}, "dataset_version": "abc"}
@@ -122,7 +121,7 @@ def test_manual_paper_approval_only_paper(reg, tmp_path):
 
 
 def test_readiness_sac_not_approved():
-    assert tm.readiness("hybrid", sac_loaded=True, sac_approved=False) == (
+    assert tm.readiness("dqn", sac_loaded=True, sac_approved=False) == (
         False,
         tm.REASON_SAC_NOT_APPROVED,
     )
@@ -130,93 +129,6 @@ def test_readiness_sac_not_approved():
         0
     ]  # без SAC не затронут
     assert tm.readiness("dqn", sac_loaded=True)[0]  # по умолчанию поведение прежнее
-
-
-def test_sac_tradable_requires_registry(reg, tmp_path, monkeypatch):
-    from bitbot.config.settings import Config
-    from bitbot.ml.sac_signal import SACSignal
-
-    path = str(tmp_path / "sac.zip")
-    monkeypatch.setattr(Config, "SAC_MODEL_PATH", path)
-    monkeypatch.setattr(Config, "PAPER_TRADING", True)
-    monkeypatch.setattr(Config, "SAC_REQUIRE_APPROVAL", True)
-    sac = SACSignal()
-    sac.loaded = True
-    assert not sac.tradable  # файл не в реестре
-    reg.register("m1", path)
-    assert not sac.tradable  # candidate
-    _to(reg, "m1", 2)
-    assert sac.tradable  # paper допущен в Paper
-    monkeypatch.setattr(Config, "PAPER_TRADING", False)
-    assert not sac.tradable  # в Live стадии paper мало
-    monkeypatch.setattr(Config, "SAC_REQUIRE_APPROVAL", False)
-    assert sac.tradable
-
-
-# ── среда v2 ──────────────────────────────────────────────────────────────────
-def _flat(n=10, p=100.0):
-    return np.full(n, p), np.full(n, p)
-
-
-def test_costs_on_turnover_only():
-    o, c = _flat()
-    r = simulate(o, c, np.array([1.0] * 9), fee=0.001, slippage=0.0)
-    # одна покупка на весь капитал; дальше лишь дорасчёт до цели после съеденной комиссии
-    assert r["costs"] == pytest.approx(10_000 * 0.001, rel=2e-3)
-    assert r["equity"][-1] == pytest.approx(10_000 - r["costs"], rel=1e-6)
-
-
-def test_short_profits_when_price_falls():
-    o = np.array([100, 100, 90, 80, 70.0])
-    c = np.array([100, 95, 85, 75, 70.0])
-    short = simulate(o, c, np.array([-1.0] * 4), fee=0, slippage=0)
-    long_ = simulate(o, c, np.array([1.0] * 4), fee=0, slippage=0)
-    assert short["equity"][-1] > 10_000 > long_["equity"][-1]
-
-
-def test_funding_paid_by_long_received_by_short():
-    o, c = _flat()
-    f = np.full(10, 0.001)
-    long_ = simulate(o, c, np.ones(9), f, fee=0, slippage=0)
-    short = simulate(o, c, -np.ones(9), f, fee=0, slippage=0)
-    assert long_["equity"][-1] < 10_000 < short["equity"][-1]
-    assert long_["funding_paid"] > 0 > short["funding_paid"]
-
-
-def test_no_lookahead_execution_at_next_open():
-    o = np.array([100.0, 200.0, 200.0, 200.0])
-    sim = ExposureSim(o, o.copy(), fee=0, slippage=0)
-    sim.step(1.0)  # решение на close t=0 исполняется по open t=1
-    assert sim.units == pytest.approx(10_000 / 200.0)
-
-
-def test_gym_wrapper_truncated_at_end_of_data():
-    from bitbot.ml.env_v2 import TradingEnvV2
-
-    p = np.full(4, 100.0)
-    env = TradingEnvV2(np.zeros((4, 2)), p, p.copy(), fee=0, slippage=0)
-    env.reset()
-    flags = [env.step([0.0])[2:4] for _ in range(3)]
-    assert flags[-1] == (False, True)  # конец данных — усечение, не терминация
-    assert flags[0] == (False, False)
-
-
-def test_gym_wrapper_terminated_on_ruin():
-    from bitbot.ml.env_v2 import TradingEnvV2
-
-    o = np.array([100.0, 100.0, 1.0, 1.0, 1.0])
-    env = TradingEnvV2(
-        np.zeros((5, 2)), o, o.copy(), fee=0, slippage=0, max_exposure=1.0
-    )
-    env.reset()
-    env.step([-1.0])  # шорт; цена падает → прибыль, не банкротство
-    # шорт на росте: цена x100 → банкротство
-    o2 = np.array([1.0, 1.0, 100.0, 100.0, 100.0])
-    env2 = TradingEnvV2(np.zeros((5, 2)), o2, o2.copy(), fee=0, slippage=0)
-    env2.reset()
-    env2.step([-1.0])
-    _, _, term, trunc, _ = env2.step([-1.0])
-    assert term and not trunc
 
 
 # ── оценка ────────────────────────────────────────────────────────────────────

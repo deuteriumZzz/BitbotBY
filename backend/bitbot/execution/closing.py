@@ -10,7 +10,6 @@ import asyncio
 import logging
 from typing import Any, Dict, Optional
 
-from bitbot.config.runtime import active_market_type, active_profile, experiences_path
 from bitbot.config.settings import Config
 from bitbot.domain.order_states import Placed, Rejected
 from bitbot.domain.types import PositionRecord
@@ -225,6 +224,13 @@ class ClosingMixin(BookingMixin):
                         f" ${entry:.4f} (hard drawdown protection)"
                     )
 
+    async def _learn_from(self, pos: PositionRecord) -> None:
+        """Счётчик автообучения: сделка идёт профилю и рынку, где она была открыта."""
+        if self._online_learner:
+            await self._online_learner.on_trade_closed(
+                pos.get("profile") or "", pos.get("market_type") or ""
+            )
+
     async def _force_close_at_market(
         self,
         sym: str,
@@ -282,9 +288,7 @@ class ClosingMixin(BookingMixin):
             pnl_pct = 0.0
         pnl_sign = "+" if pnl_pct >= 0 else ""
 
-        if pos.get("snap") and self._online_learner:
-            strategy = (pos.get("snap") or {}).get("strategy", "unknown")
-            await self._online_learner.on_trade_closed(sym, side, pnl_pct, strategy)
+        await self._learn_from(pos)
 
         trade_id = pos.get("trade_id")
         pnl = None
@@ -408,39 +412,10 @@ class ClosingMixin(BookingMixin):
             self._on_position_closed(sym, {"reason": exit_reason, "price": price})
         logger.info("Position closed: %s at %.4f", sym, price)
 
-        # Save experience for the next SAC retraining run
         entry = pos.get("entry", price)
-        if side == "buy":
-            pnl_pct = (price - entry) / entry if entry else 0.0
-        else:
-            pnl_pct = (entry - price) / entry if entry else 0.0
-
-        _snap = pos.get("snap")
-        if _snap:
-            from bitbot.ml.experience_buffer import save as _exp_save  # noqa: PLC0415
-
-            _side = side
-            _entry = entry
-            _price = price
-            _profile = active_profile()
-            _exp_path = experiences_path(_profile)
-            _market_type = active_market_type()
-            loop = asyncio.get_running_loop()
-            await loop.run_in_executor(
-                None,
-                lambda: _exp_save(
-                    snap=_snap,
-                    action=_side,
-                    entry_price=_entry,
-                    exit_price=_price,
-                    path=_exp_path,
-                    market_type=_market_type,
-                ),
-            )
-
-        if self._online_learner:
-            strategy = (pos.get("snap") or {}).get("strategy", "unknown")
-            await self._online_learner.on_trade_closed(sym, side, pnl_pct, strategy)
+        move = (price - entry) / entry if entry else 0.0
+        pnl_pct = move if side == "buy" else -move
+        await self._learn_from(pos)
 
         trade_id = pos.get("trade_id")
         pnl = None

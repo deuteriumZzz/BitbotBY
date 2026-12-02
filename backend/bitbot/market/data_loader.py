@@ -11,22 +11,20 @@ import asyncio
 import logging
 import os
 import re
-import time
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Optional
+from typing import Any, List, Optional
 
 import ccxt.async_support as ccxt
 import pandas as pd
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 from bitbot.adapters.exchange.bybit import BybitAPI, _is_retryable
+from bitbot.market.data_quality import timeframe_seconds
 from bitbot.storage.redis_client import RedisClient
 
 # Максимум свечей за один ccxt-запрос (ограничение Bybit)
-_FETCH_LIMIT = 200
-# TTL CSV-кэша в секундах (24 часа)
-_CSV_CACHE_TTL = 86_400
+_FETCH_LIMIT = 1000
 
 
 @retry(
@@ -64,10 +62,13 @@ class DataLoader:
     стандартизацию данных и расчёт технических индикаторов.
     """
 
-    def __init__(self) -> None:
-        """Инициализирует DataLoader с экземплярами RedisClient и BybitAPI."""
+    def __init__(self, runtime_config: "Any | None" = None) -> None:
+        """Инициализирует DataLoader с экземплярами RedisClient и BybitAPI.
+
+        :param runtime_config: живые настройки — свечи берутся с выбранного рынка.
+        """
         self.redis = RedisClient()
-        self.api = BybitAPI()
+        self.api = BybitAPI(runtime_config=runtime_config)
         self.logger = logging.getLogger(__name__)
 
     async def initialize(self, api_key: str, api_secret: str) -> None:
@@ -206,8 +207,8 @@ class DataLoader:
     _TF_RE = re.compile(r"^[0-9]{1,4}[mhdwM]$")
 
     @staticmethod
-    def _csv_cache_path(symbol: str, timeframe: str) -> str:
-        """Возвращает путь к CSV-кэшу для пары символ/таймфрейм."""
+    def _csv_cache_path(symbol: str, timeframe: str, market_type: str = "spot") -> str:
+        """Путь к CSV-кэшу; у фьючерсов свой файл — цены спота и контракта разные."""
         if not DataLoader._SYMBOL_RE.match(symbol):
             raise ValueError(f"Invalid symbol: {symbol!r}")
         if not DataLoader._TF_RE.match(timeframe):
@@ -215,7 +216,8 @@ class DataLoader:
         safe = symbol.replace("/", "_").replace(":", "_")
         cache_dir = Path("data/cache").resolve()
         cache_dir.mkdir(parents=True, exist_ok=True)
-        path = (cache_dir / f"{safe}_{timeframe}.csv").resolve()
+        suffix = "" if market_type == "spot" else "_perp"
+        path = (cache_dir / f"{safe}_{timeframe}{suffix}.csv").resolve()
         if not str(path).startswith(str(cache_dir)):
             raise ValueError(f"Path traversal detected: {path}")
         return str(path)
@@ -223,18 +225,15 @@ class DataLoader:
     @staticmethod
     def _load_csv_cache(path: str) -> Optional[pd.DataFrame]:
         """
-        Загружает CSV-кэш если файл свежее _CSV_CACHE_TTL секунд.
+        Загружает CSV-кэш. Срока годности нет: прошлые свечи не меняются, новые дозагружаются.
 
         :param path: Путь к файлу кэша.
-        :return: DataFrame или None если кэш устарел или отсутствует.
+        :return: DataFrame или None если кэша нет или он не читается.
         """
         if not os.path.exists(path):
             return None
-        age = time.time() - os.path.getmtime(path)
-        if age > _CSV_CACHE_TTL:
-            return None
         try:
-            df = pd.read_csv(path, index_col=0, parse_dates=True)
+            df = pd.read_csv(path, index_col=0)
             if "timestamp" in df.columns:
                 df["timestamp"] = pd.to_numeric(df["timestamp"], errors="coerce")
             return df
@@ -260,15 +259,15 @@ class DataLoader:
         self,
         symbol: str,
         timeframe: str,
-        months: int = 6,
+        months: float = 6,
     ) -> pd.DataFrame:
         """
         Загружает историю через пагинацию и кэширует результат в CSV.
 
         Алгоритм:
-        1. Проверяем CSV-кэш (TTL 24ч).
-        2. Если свежий — догружаем только новые свечи с последней timestamp.
-        3. Если устарел — скачиваем всё заново батчами по _FETCH_LIMIT свечей.
+        1. Читаем CSV-кэш.
+        2. Есть — догружаем старое до нужной глубины и новое с последней свечи.
+        3. Нет — скачиваем всё батчами по _FETCH_LIMIT свечей.
         4. Сохраняем обновлённый CSV.
         5. Считаем индикаторы и возвращаем.
 
@@ -277,14 +276,18 @@ class DataLoader:
         :param months: Глубина истории в месяцах (по умолчанию 6).
         :return: DataFrame с OHLCV и техническими индикаторами.
         """
-        cache_path = self._csv_cache_path(symbol, timeframe)
+        cache_path = self._csv_cache_path(symbol, timeframe, self.api.market_type())
         cached = self._load_csv_cache(cache_path)
 
         now_ms = int(datetime.now().timestamp() * 1000)
         since_ms = int(
             (datetime.now() - timedelta(days=months * 30)).timestamp() * 1000
         )
+        since_ms = max(since_ms, self._listed_at(symbol))
 
+        if cached is not None and len(cached) > 1:
+            # Последнюю свечу кэша сохранили ещё не закрытой: берём её заново.
+            cached = cached.sort_values("timestamp").iloc[:-1]
         if cached is not None and not cached.empty:
             first_ts = int(cached["timestamp"].min())
             last_ts = int(cached["timestamp"].max())
@@ -295,7 +298,7 @@ class DataLoader:
             )
             # Кэш может начинаться позже запрошенной глубины (бот запустился недавно).
             # Дозагружаем историю ДО начала кэша чтобы покрыть полный период.
-            if first_ts > since_ms:
+            if first_ts - since_ms > (timeframe_seconds(timeframe) or 900) * 1000:
                 self.logger.info(
                     "Кэш %s начинается с %d, нужна история с %d — дозагружаем",
                     symbol,
@@ -305,7 +308,14 @@ class DataLoader:
                 hist_df = await self._fetch_batches(
                     symbol, timeframe, since_ms=since_ms, until_ms=first_ts
                 )
-                if not hist_df.empty:
+                step = (timeframe_seconds(timeframe) or 900) * 1000
+                reached = hist_df.empty or (
+                    int(hist_df["timestamp"].max()) + 2 * step >= first_ts
+                )
+                if not reached:
+                    # Связь оборвалась посередине: дыра в кэше осталась бы навсегда.
+                    self.logger.warning("%s: старая история не догружена", symbol)
+                elif not hist_df.empty:
                     cached = (
                         pd.concat([hist_df, cached], ignore_index=True)
                         .drop_duplicates(subset=["timestamp"])
@@ -348,6 +358,36 @@ class DataLoader:
             cache_path,
         )
         return self.calculate_technical_indicators(combined)
+
+    def _listed_at(self, symbol: str) -> int:
+        """Когда контракт появился на бирже, мс; 0 — неизвестно. Раньше истории нет."""
+        try:
+            info = self.api.exchange.market(symbol).get("info") or {}
+            return int(info.get("launchTime") or 0)
+        except Exception:
+            return 0
+
+    async def get_funding_history(self, symbol: str, since_ms: int) -> pd.DataFrame:
+        """Выплаты funding по контракту с `since_ms`: колонки timestamp, rate."""
+        rows: List[tuple] = []
+        exchange = self.api.exchange
+        while True:
+            batch = await exchange.fetch_funding_rate_history(symbol, since_ms, 200)
+            fresh = [
+                (int(x["timestamp"]), float(x["fundingRate"]))
+                for x in batch or []
+                if int(x["timestamp"]) >= since_ms
+            ]
+            rows += fresh
+            if len(fresh) < 2 or len(rows) > 20_000:
+                break
+            since_ms = fresh[-1][0] + 1
+        return (
+            pd.DataFrame(rows, columns=["timestamp", "rate"])
+            .drop_duplicates("timestamp")
+            .sort_values("timestamp")
+            .reset_index(drop=True)
+        )
 
     async def _fetch_batches(
         self,
@@ -397,7 +437,9 @@ class DataLoader:
                 break
 
             if not raw:
-                break
+                # Монеты тогда ещё не было или биржа стояла: ищем дальше, а не бросаем.
+                current += _FETCH_LIMIT * (timeframe_seconds(timeframe) or 900) * 1000
+                continue
 
             df_batch = pd.DataFrame(
                 raw,
@@ -409,9 +451,8 @@ class DataLoader:
             if last_ts <= current:
                 break  # защита от бесконечного цикла
             current = last_ts + 1
-
-            if len(raw) < _FETCH_LIMIT:
-                break  # последний батч
+            # Не по длине батча: Bybit на limit=200 отдаёт 199 свечей, и проверка
+            # «меньше лимита — последний» обрывала историю на первой странице.
 
         if not all_frames:
             return pd.DataFrame()

@@ -7,6 +7,8 @@ import logging
 from dataclasses import replace
 from typing import TYPE_CHECKING, Optional
 
+from bitbot.market.market_scanner import select_symbols
+from bitbot.workers.steps import sac_manage
 from bitbot.workers.steps.context import CycleContext
 
 if TYPE_CHECKING:
@@ -16,59 +18,18 @@ logger = logging.getLogger("bitbot.workers.bot")
 
 
 async def run(bot: "TradingBot", ctx: CycleContext) -> Optional[CycleContext]:
+    bot._runtime_config.sync_active()
+    bot.combiner.sac.reload_if_updated()  # модель выбранного профиля — до решений
     _profile = bot._runtime_config.get_market_profile()
     _scan_n = bot._runtime_config.get_scan_top_n()
-    _refill_kwargs: dict = {}
-    if _profile == "bluechip":
-        symbols = await bot.scanner.get_top_symbols(
-            n=_scan_n,
-        )
-    elif _profile == "altcoin":
-        # Динамически определяем текущий топ bluechip по объёму.
-        # n=_scan_n (не хардкод 20!) — иначе при scan_top_n>20
-        # монеты #21.._scan_n остаются доступны и bluechip, и
-        # altcoin одновременно (реальное пересечение пулов).
-        # buffer=0: этот список нужен только для исключения, не для загрузки
-        # force_non_meme=True: мем-коины всё равно исключены отдельным
-        # фильтром (is_meme=False вне meme-профиля), но фиксируем явно —
-        # этот снапшот должен вести себя одинаково независимо от того,
-        # из какого профиля его вызвали.
-        _bc_syms = await bot.scanner.get_top_symbols(
-            n=_scan_n, buffer=0, force_non_meme=True
-        )
-        _bc_bases = frozenset(s.split("/")[0] for s in _bc_syms)
-        _refill_kwargs = {"altcoin_exclude_bases": _bc_bases}
-        symbols = await bot.scanner.get_top_symbols(
-            n=_scan_n,
-            altcoin_exclude_bases=_bc_bases,
-        )
-    elif _profile == "meme":
-        # Meme должен исключать и текущий bluechip, и текущий altcoin —
-        # иначе одна и та же крупная волатильная монета (не мем-коин,
-        # например AVAX) могла попасть одновременно в altcoin и meme.
-        # Сами мем-коины (DOGE/SHIB/...) тут не теряются: они и так
-        # исключены из _bc_syms/_ac_syms через force_non_meme=True
-        # (is_meme=False для этих двух снапшотов), поэтому не попадут
-        # в exclude-набор ниже.
-        _bc_syms = await bot.scanner.get_top_symbols(
-            n=_scan_n, buffer=0, force_non_meme=True
-        )
-        _bc_bases = frozenset(s.split("/")[0] for s in _bc_syms)
-        _ac_syms = await bot.scanner.get_top_symbols(
-            n=_scan_n,
-            buffer=0,
-            altcoin_exclude_bases=_bc_bases,
-            force_non_meme=True,
-        )
-        _ac_bases = frozenset(s.split("/")[0] for s in _ac_syms)
-        _exclude_bases = _bc_bases | _ac_bases
-        _refill_kwargs = {"altcoin_exclude_bases": _exclude_bases}
-        symbols = await bot.scanner.get_top_symbols(
-            n=_scan_n,
-            altcoin_exclude_bases=_exclude_bases,
-        )
-    else:
-        symbols = await bot.scanner.get_top_symbols(n=_scan_n)
+    _excluded = bot._runtime_config.get_excluded_symbols()
+    symbols, _refill_kwargs = await select_symbols(
+        bot.scanner,
+        _profile,
+        _scan_n,
+        forced=bot._runtime_config.get_forced_symbols(),
+        excluded=_excluded,
+    )
     # refill_kwargs: если после scan_all не хватило _scan_n монет с
     # валидными данными (молодой листинг, делистинг, сбой API) —
     # добираем следующими по рейтингу, а не смиряемся с недобором.
@@ -77,8 +38,12 @@ async def run(bot: "TradingBot", ctx: CycleContext) -> Optional[CycleContext]:
     except Exception:  # статусы качества не должны ломать цикл
         pass
     market_data = await bot._scan_and_update_correlations(
-        symbols, target_n=_scan_n, refill_kwargs=_refill_kwargs
+        symbols,
+        target_n=_scan_n,
+        refill_kwargs=_refill_kwargs,
+        excluded=_excluded,
     )
+    await sac_manage.load_candles(bot, market_data)
     bot._runtime_config.set_current_symbols(_profile, list(market_data.keys()))
     try:
         await bot._sync_sentiment_poller(_profile, list(market_data.keys()))

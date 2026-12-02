@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import os
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from bitbot.ops.daily_digest import build_digest, format_digest
 from bitbot.ops.decision_audit import audit_decision, format_audit
@@ -21,6 +21,10 @@ LEDGER_DEFAULT = "data/decision_ledger.jsonl"
 
 def _ledger_path() -> str:
     return os.getenv("DECISION_LEDGER_PATH", LEDGER_DEFAULT)
+
+
+def ledger_records() -> List[Dict[str, Any]]:
+    return load_records(_ledger_path())
 
 
 def _cut(text: str) -> str:

@@ -7,7 +7,6 @@ import pytest
 from bitbot.ops.daily_digest import build_digest, format_digest, in_window
 from bitbot.ops.decision_audit import audit_decision, format_audit
 from bitbot.ops.emergency import LEVELS, EmergencyControl
-from bitbot.ops.rollout import Rollout, RolloutError, capabilities
 
 NOW = datetime(2026, 11, 23, 12, 0, tzinfo=timezone.utc)
 
@@ -219,51 +218,3 @@ def test_corrupt_state_file_means_level_zero(tmp_path):
     ec, _ = make_control(tmp_path)
     (tmp_path / "em.json").write_text("{not json")
     assert ec.level == 0
-
-
-# ── Rollout ───────────────────────────────────────────────────────────────────
-def test_default_stage_is_shadow_without_real_orders(tmp_path):
-    r = Rollout(str(tmp_path / "r.json"))
-    assert r.stage == "shadow" and not capabilities(r.stage)["real_orders"]
-
-
-def test_promotion_is_one_step_with_evidence(tmp_path):
-    r = Rollout(str(tmp_path / "r.json"))
-    with pytest.raises(RolloutError):
-        r.promote("owner", {})
-    with pytest.raises(RolloutError):
-        r.promote("", {"x": 1})
-    assert r.promote("owner", {"paper_days": 14}) == "paper"
-    assert r.promote("owner", {"ok": True}) == "canary"
-    caps = capabilities("canary")
-    assert caps["real_orders"] and 0 < caps["capital_fraction"] < 1
-    r.promote("owner", {"ok": True})
-    with pytest.raises(RolloutError):
-        r.promote("owner", {"ok": True})
-    assert [h["to"] for h in Rollout(r.path).history()] == [
-        "paper",
-        "canary",
-        "production",
-    ]
-
-
-def test_demote_to_earlier_stage_only_with_reason(tmp_path):
-    r = Rollout(str(tmp_path / "r.json"))
-    r.promote("o", {"e": 1})
-    r.promote("o", {"e": 1})
-    with pytest.raises(RolloutError):
-        r.demote("production", "o", "r")  # не вверх
-    with pytest.raises(RolloutError):
-        r.demote("canary", "o", "r")  # не на ту же стадию
-    with pytest.raises(RolloutError):
-        r.demote("shadow", "o", "")
-    assert r.demote("shadow", "o", "дрейф") == "shadow"
-    assert not capabilities(r.stage)["real_orders"]
-
-
-def test_unknown_stage_and_corrupt_file(tmp_path):
-    with pytest.raises(RolloutError):
-        capabilities("live")
-    p = tmp_path / "r.json"
-    p.write_text('{"stage": "production-ish"}')
-    assert Rollout(str(p)).stage == "shadow"  # мусор → самая безопасная стадия

@@ -11,10 +11,12 @@ import asyncio
 import copy
 import json
 import logging
-from typing import Any, Dict, List, Tuple
+import time
+from typing import Any, Callable, Dict, List, Tuple
 
 from bitbot.ai.analyzer import AIAnalyzer
 from bitbot.ai.forecast import chronos as chronos_analyzer
+from bitbot.ai.orchestrator import Orchestrator
 from bitbot.config.settings import Config
 from bitbot.domain.decision.engine import Proposal, Views, evaluate_all
 from bitbot.domain.trading_modes import requires_sac
@@ -89,18 +91,12 @@ class SignalCombiner:
             по умолчанию — модуль chronos_analyzer.
         """
         self.ai = ai
-        if sac is None:
-            if getattr(Config, "SAC_V2_ENABLED", False) is True:
-                from bitbot.ml.sac_v2_policy import SACV2Signal  # noqa: PLC0415
-
-                sac = SACV2Signal()
-            else:
-                sac = SACSignal()
-        self.sac = sac
+        self.sac = sac if sac is not None else SACSignal()
         self._market_data: Dict[str, Any] = {}
-        if getattr(self.sac, "needs_candles", False):
-            # v2 учится на свечах: берём их из market_data текущего цикла
-            self.sac.candles_provider = lambda s: (self._market_data or {}).get(s)
+        self._market_context: Dict[str, Any] = {}
+        # Свечи, которых нет в скане: BTC и открытые монеты (см. steps/sac_manage.py).
+        self.extra_candles: Dict[str, Any] = {}
+        self.sac.candles_provider = self._candles
         self._forecaster = forecaster
         self._timesfm: Any = None  # воркер TimesFM — создаётся при первом выборе
         # Входы последнего combine() — для воспроизведения решения:
@@ -108,11 +104,25 @@ class SignalCombiner:
         self.last_inputs: Dict[str, Any] = {}
         self._rc = rc
         self._sac_missing_logged = False
+        # Может ли SAC спорить с AI в Hybrid: решает бот по счёту прогнозов (SAC против AI).
+        self.sac_votes: Callable[[], bool] = lambda: True
+        self._orchestrator = Orchestrator()
         self.logger = logging.getLogger(__name__)
         self.logger.info(
             "SignalCombiner mode=%s",
             self._rc.get_mode() if self._rc else Config.MODE,
         )
+
+    def _candles(self, symbol: str) -> Any:
+        found = (self._market_data or {}).get(symbol)
+        return found if found is not None else self.extra_candles.get(symbol)
+
+    def _sac_view(self, snap: Dict[str, Any], balance: float) -> Dict[str, Any]:
+        """Мнение нейросети по монете: контекст рынка в снимке не лежит — добавляем."""
+        ctx = self._market_context.get(snap.get("symbol", "")) or {}
+        sig = self.sac.get_signal({**snap, "market_context": ctx}, balance)
+        self._cap_sac(snap, sig)
+        return sig
 
     def forecaster_name(self) -> str:
         if self._forecaster is not None:
@@ -168,6 +178,7 @@ class SignalCombiner:
         # AI в этом цикле может и не вызываться.
         self.ai.unavailable = False
         self._market_data = market_data or {}
+        self._market_context = market_context or {}
         self._capture_settings(mode, regime, regimes)
 
         if mode == "local":
@@ -191,7 +202,7 @@ class SignalCombiner:
         self._sac_missing_logged = False
 
         if mode == "ai":
-            recs = await self.ai.analyze(snapshots, balance)
+            recs = await self._ask_ai(snapshots, balance)
         elif mode == "dqn":
             recs = self._sac_only(snapshots, balance)
         elif mode == "hybrid":
@@ -200,7 +211,7 @@ class SignalCombiner:
             )
         else:
             self.logger.warning("Unknown MODE='%s', fallback to 'ai'", mode)
-            recs = await self.ai.analyze(snapshots, balance)
+            recs = await self._ask_ai(snapshots, balance)
 
         if mode not in ("dqn", "hybrid"):  # ai и неизвестный режим → ответ AI
             self._cap("ai_recs", recs)
@@ -223,6 +234,32 @@ class SignalCombiner:
                 )
                 return self._merge_with_context(recs, context_recs)
 
+        return recs
+
+    async def _ask_ai(
+        self, snapshots: List[Dict[str, Any]], balance: float
+    ) -> List[Dict[str, Any]]:
+        """Запрос к AI; при включённом оркестраторе — только о монетах, где есть о чём спросить."""
+        rc = self._rc
+        if rc is None or rc.hot("AI_ORCHESTRATOR") is not True:
+            return await self.ai.analyze(snapshots, balance)
+        picked = await asyncio.to_thread(
+            self._orchestrator.pick,
+            snapshots,
+            self._market_data,
+            "spot" if rc.get_market_type() == "spot" else "futures",
+            rc.get_disabled_strategies(),
+            time.time(),
+        )
+        rc.record_orchestrator(len(picked), len(snapshots))
+        self.logger.info(
+            "Оркестратор: к AI уходит %d из %d монет", len(picked), len(snapshots)
+        )
+        if not picked:
+            return []
+        recs = await self.ai.analyze(picked, balance)
+        if self.ai.unavailable:
+            self._orchestrator.forget(picked)
         return recs
 
     # ── Захват входов для replay (только наблюдение) ──────────────────────────
@@ -325,6 +362,7 @@ class SignalCombiner:
                 ),
                 "regime": regime,
                 "regimes": dict(regimes or {}),
+                "sac_votes": bool(self.sac_votes()),
             }
         except Exception:
             settings = {"mode": mode, "incomplete": True}
@@ -336,13 +374,10 @@ class SignalCombiner:
         AI-цепочка не ответила целиком (или пуста), либо модель SAC не загружена.
         «Ответила, но входа нет» — это решение модели, а не недоступность.
         """
-        sac_down = not getattr(self.sac, "loaded", False)
-        if mode == "ai":
+        if mode in ("ai", "hybrid"):  # в Hybrid без SAC решает AI
             return self.ai.unavailable
         if mode == "dqn":
-            return sac_down
-        if mode == "hybrid":
-            return self.ai.unavailable or sac_down
+            return not getattr(self.sac, "loaded", False)
         return False
 
     def _min_conf(self) -> float:
@@ -390,6 +425,27 @@ class SignalCombiner:
             tp = price - 3.0 * atr
         return round(sl, 6), round(tp, 6)
 
+    def _sac_rec(
+        self, snap: Dict[str, Any], sig: Dict[str, Any], why: str
+    ) -> Dict[str, Any]:
+        """Сделка нейросети. Стоп — тот, с которым она училась; цели по прибыли нет:
+        когда выходить, решает сама сеть (steps/sac_manage.py)."""
+        price = float(snap.get("price") or 0.0)
+        stop = price * float(getattr(self.sac, "stop", 0.05))
+        sign = 1.0 if sig["action"] == "buy" else -1.0
+        return {
+            "symbol": snap["symbol"],
+            "action": sig["action"],
+            "strategy": "sac",
+            "confidence": sig["confidence"],
+            "sac_size": sig.get("size", sig["confidence"]),
+            "entry": price,
+            "stop_loss": round(price - sign * stop, 8),
+            "take_profit": 0.0,
+            "reasoning": why,
+            "conf_trail": [["sac", round(float(sig["confidence"]), 3)]],
+        }
+
     def _sac_only(
         self,
         snapshots: List[Dict[str, Any]],
@@ -405,25 +461,11 @@ class SignalCombiner:
         results: List[Dict[str, Any]] = []
         min_conf = self._min_conf()
         for snap in snapshots:
-            sig = self.sac.get_signal(snap, balance)
-            self._cap_sac(snap, sig)
+            sig = self._sac_view(snap, balance)
             if sig["action"] == "hold" or sig["confidence"] < min_conf:
                 continue
-            price = snap.get("price", 0)
-            atr = snap.get("atr", price * 0.02)
-            sl, tp = self._sl_tp(price, atr, sig["action"])
             results.append(
-                {
-                    "symbol": snap["symbol"],
-                    "action": sig["action"],
-                    "strategy": "sac",
-                    "confidence": sig["confidence"],
-                    "entry": price,
-                    "stop_loss": sl,
-                    "take_profit": tp,
-                    "reasoning": f"SAC conf {sig['confidence']:.0%}",
-                    "conf_trail": [["sac", round(float(sig["confidence"]), 3)]],
-                }
+                self._sac_rec(snap, sig, f"Нейросеть: держать {sig['confidence']:.0%}")
             )
         return results
 
@@ -438,6 +480,10 @@ class SignalCombiner:
         """
         Гибридный режим: согласие SAC + AI с режим-зависимыми весами.
 
+        Так — только если SAC доказала, что предсказывает точнее AI (`sac_votes`). Слабая сеть
+        с правом «против» отбрасывала бы хорошие сделки AI наугад, поэтому до этого решает
+        один AI, а SAC отвечает рядом и ни на что не влияет.
+
         Веса определяются per-symbol режимом из regimes (если передан),
         иначе используется общий fallback-режим.
         trending_up → SAC 50%/AI 50%, trending_down → SAC 30%/AI 70%,
@@ -450,8 +496,13 @@ class SignalCombiner:
                 Config.PAPER_TRADING,
             )
 
-        ai_recs = await self.ai.analyze(snapshots, balance)
+        ai_recs = await self._ask_ai(snapshots, balance)
         self._cap("ai_recs", ai_recs)
+        ready = getattr(self.sac, "loaded", False) and getattr(
+            self.sac, "tradable", True
+        )
+        if not (ready and self.sac_votes()):
+            return await self._ai_alone(ai_recs, snapshots, market_data or {})
         ai_map: Dict[str, Dict] = {r["symbol"]: r for r in ai_recs}
 
         results = []
@@ -460,8 +511,7 @@ class SignalCombiner:
             sym_regime = (regimes or {}).get(sym, regime)
             w_sac, w_ai = _REGIME_WEIGHTS.get(sym_regime, (self._W_SAC, self._W_AI))
 
-            sac_sig = self.sac.get_signal(snap, balance)
-            self._cap_sac(snap, sac_sig)
+            sac_sig = self._sac_view(snap, balance)
             ai = ai_map.get(sym)
             self._shadow(sym, ai, sac_sig, sym_regime)
 
@@ -476,22 +526,8 @@ class SignalCombiner:
             # AI молчит — принимаем SAC только при высоком conf
             if ai is None:
                 if d_conf >= self._SAC_SOLO_MIN:
-                    price = snap.get("price", 0)
-                    atr = snap.get("atr", price * 0.02)
-                    sl, tp = self._sl_tp(price, atr, d_action)
-                    results.append(
-                        {
-                            "symbol": sym,
-                            "action": d_action,
-                            "strategy": "sac",
-                            "confidence": d_conf,
-                            "entry": price,
-                            "stop_loss": sl,
-                            "take_profit": tp,
-                            "reasoning": f"SAC {d_conf:.0%}, AI silent",
-                            "conf_trail": [["sac", round(float(d_conf), 3)]],
-                        }
-                    )
+                    why = f"Нейросеть: держать {d_conf:.0%}, AI промолчал"
+                    results.append(self._sac_rec(snap, sac_sig, why))
                 if d_conf < self._SAC_SOLO_MIN:
                     self._veto(sym, "ai_silent_sac_below_solo", ai, sac_sig, sym_regime)
                 continue
@@ -505,56 +541,25 @@ class SignalCombiner:
                     self._veto(sym, "below_min_conf", ai, sac_sig, sym_regime)
                     continue
 
-                # Chronos — третья, независимая от LLM/RL точка зрения.
-                # Мягкий модификатор confidence (не hard veto) — согласуется
-                # с остальными контекстными фильтрами и не даёт одной
-                # непроверенной модели единолично отменять consensus SAC+AI.
+                # Прогнозист — третья, независимая от LLM/RL точка зрения.
                 chronos_dir = "off"
-                if use_chronos and market_data:
-                    df = market_data.get(sym)
-                    if df is not None and not df.empty and "close" in df.columns:
-                        price = snap.get("price", 0)
-                        atr = snap.get("atr", price * 0.02)
-                        atr_pct = (atr / price) if price else 0.0
-                        threshold_pct = max(
-                            _CHRONOS_MIN_THRESHOLD, _CHRONOS_ATR_MULT * atr_pct
+                if use_chronos:
+                    chronos_dir, combined = await self._forecast_check(
+                        snap, d_action, combined, market_data or {}
+                    )
+                    if combined < self._min_conf():
+                        self._veto(
+                            sym,
+                            "below_min_conf_after_chronos",
+                            ai,
+                            sac_sig,
+                            sym_regime,
                         )
-                        # Синхронный инференс модели — в потоке, чтобы не
-                        # блокировать event loop на каждый символ.
-                        forecaster = self._pick_forecaster()
-                        chronos_dir = await asyncio.to_thread(
-                            forecaster.predict_direction,
-                            df["close"].tolist(),
-                            threshold_pct=threshold_pct,
-                        )
-                        self.last_inputs.setdefault("chronos", {})[sym] = chronos_dir
-                        expected = "up" if d_action == "buy" else "down"
-                        if chronos_dir == expected:
-                            combined = min(
-                                0.95, round(combined + _CHRONOS_AGREE_BONUS, 3)
-                            )
-                        elif chronos_dir != "neutral":
-                            combined = round(combined - _CHRONOS_DISAGREE_PENALTY, 3)
-                            self.logger.info(
-                                "%s: Chronos disagrees (expects %s, got %s) "
-                                "→ conf %.3f",
-                                sym,
-                                expected,
-                                chronos_dir,
-                                combined,
-                            )
-                        if combined < self._min_conf():
-                            self._veto(
-                                sym,
-                                "below_min_conf_after_chronos",
-                                ai,
-                                sac_sig,
-                                sym_regime,
-                            )
-                            continue
+                        continue
 
                 rec = dict(ai)
                 rec["confidence"] = combined
+                rec["sac_size"] = sac_sig.get("size", d_conf)
                 rec["chronos_signal"] = chronos_dir
                 if use_chronos:
                     rec["forecaster"] = self.forecaster_name()
@@ -578,6 +583,72 @@ class SignalCombiner:
                 self._veto(sym, "disagree", ai, sac_sig, sym_regime)
 
         return results
+
+    async def _forecast_check(
+        self,
+        snap: Dict[str, Any],
+        action: str,
+        conf: float,
+        market_data: Dict[str, Any],
+    ) -> Tuple[str, float]:
+        """Прогноз цены сверяет сделку: (направление, поправленная уверенность).
+
+        Мягкий модификатор, а не запрет: одна непроверенная модель не должна
+        единолично отменять решение.
+        """
+        sym = snap["symbol"]
+        df = market_data.get(sym)
+        if df is None or df.empty or "close" not in df.columns:
+            return "off", conf
+        price = snap.get("price", 0)
+        atr = snap.get("atr", price * 0.02)
+        atr_pct = (atr / price) if price else 0.0
+        # Синхронный инференс модели — в потоке, чтобы не блокировать цикл событий.
+        seen = await asyncio.to_thread(
+            self._pick_forecaster().predict_direction,
+            df["close"].tolist(),
+            threshold_pct=max(_CHRONOS_MIN_THRESHOLD, _CHRONOS_ATR_MULT * atr_pct),
+        )
+        self.last_inputs.setdefault("chronos", {})[sym] = seen
+        expected = "up" if action == "buy" else "down"
+        if seen == expected:
+            conf = min(0.95, round(conf + _CHRONOS_AGREE_BONUS, 3))
+        elif seen != "neutral":
+            conf = round(conf - _CHRONOS_DISAGREE_PENALTY, 3)
+            self.logger.info(
+                "%s: прогноз против (ждали %s, вышло %s) → уверенность %.3f",
+                sym,
+                expected,
+                seen,
+                conf,
+            )
+        return seen, conf
+
+    async def _ai_alone(
+        self,
+        ai_recs: List[Dict[str, Any]],
+        snapshots: List[Dict[str, Any]],
+        market_data: Dict[str, Any],
+    ) -> List[Dict[str, Any]]:
+        """Hybrid, пока SAC не доказала точность: сделки AI, прогнозист (если включён) сверяет."""
+        if self._rc is None or not self._rc.get_chronos_enabled():
+            return ai_recs
+        by_sym = {s["symbol"]: s for s in snapshots}
+        out = []
+        for ai in ai_recs:
+            snap = by_sym.get(ai.get("symbol", ""))
+            if snap is None or ai.get("action") not in ("buy", "sell"):
+                out.append(ai)
+                continue
+            conf = float(ai.get("confidence", 0.0))
+            seen, new = await self._forecast_check(
+                snap, ai["action"], conf, market_data
+            )
+            rec = {**ai, "confidence": new, "chronos_signal": seen}
+            rec["forecaster"] = self.forecaster_name()
+            rec["conf_trail"] = [["ai", round(conf, 3)], ["forecast", new]]
+            out.append(rec)
+        return out
 
     def _apply_market_context_filter(
         self, recs: List[Dict[str, Any]], context: Dict[str, Any]

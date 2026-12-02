@@ -6,11 +6,11 @@ from __future__ import annotations
 import json
 import logging
 from datetime import datetime, timezone
+from typing import Dict
 
 from bitbot.config import ai_providers, keys
 from bitbot.config.runtime.presets import (
     _AI_PROVIDERS,
-    _MARKET_PROFILES,
     CONFIRM_TIMEOUT_MAX,
     CONFIRM_TIMEOUT_MIN,
     confirm_policy,
@@ -112,6 +112,38 @@ class ModelSettings(RiskSettings):
         except Exception as e:
             logger.warning("RuntimeConfig record_token_usage failed: %s", e)
 
+    def _orchestrator_key(self) -> str:
+        import datetime as _dt
+
+        today = _dt.datetime.now(_dt.timezone.utc).date().isoformat()
+        return f"{keys.ORCHESTRATOR_PREFIX}{today}"
+
+    def record_orchestrator(self, asked: int, seen: int) -> None:
+        """Счёт за сутки: циклов, из них без запроса, монет увидели и о скольких спросили."""
+        key = self._orchestrator_key()
+        try:
+            r = self._r.redis_client
+            for field, n in (
+                ("cycles", 1),
+                ("skipped", int(asked == 0)),
+                ("seen", seen),
+                ("asked", asked),
+            ):
+                r.hincrby(key, field, n)
+            r.expire(key, 2 * 24 * 3600)
+        except Exception as e:
+            logger.warning("RuntimeConfig record_orchestrator failed: %s", e)
+
+    def get_orchestrator_today(self) -> Dict[str, int]:
+        out = dict.fromkeys(("cycles", "skipped", "seen", "asked"), 0)
+        try:
+            raw = self._r.redis_client.hgetall(self._orchestrator_key()) or {}
+            for k, v in raw.items():
+                out[k.decode() if isinstance(k, bytes) else str(k)] = int(v)
+        except Exception as e:
+            logger.debug("get_orchestrator_today failed: %s", e)
+        return out
+
     def get_token_usage_today(self, provider: str) -> int:
         """Токенов использовано провайдером за текущие UTC-сутки."""
         import datetime as _dt
@@ -190,12 +222,6 @@ class ModelSettings(RiskSettings):
         """Отмечаем что запрос об обучении SAC был отправлен для профиля."""
         key = f"{keys.SAC_PROMPTED}:{profile}" if profile else keys.SAC_PROMPTED
         self._set(key, "1")
-
-    def get_sac_model_path_for_profile(self, profile: str) -> str:
-        """Путь к SAC модели для конкретного профиля."""
-        if profile and profile in _MARKET_PROFILES:
-            return str(_MARKET_PROFILES[profile]["model_path"])
-        return Config.SAC_MODEL_PATH
 
     # ── First start & tune reminder ───────────────────────────────────────────
     def ensure_first_start_date(self) -> str:

@@ -144,13 +144,13 @@ class TestGetOhlcv:
 
     @pytest.mark.asyncio
     async def test_get_ohlcv_cache_key_format(self):
-        """Ключ кэша имеет формат symbol:timeframe:limit."""
+        """Ключ кэша: symbol:timeframe:limit, у фьючерсов — с пометкой контракта."""
         self.api.redis.load_market_data.return_value = None
         self.api.exchange.fetch_ohlcv.return_value = _SAMPLE_OHLCV
 
         await self.api.get_ohlcv("ETH/USDT", "4h", 50)
 
-        self.api.redis.load_market_data.assert_called_with("ETH/USDT:4h:50")
+        self.api.redis.load_market_data.assert_called_with("ETH/USDT:4h:50:perp")
 
 
 # ---------------------------------------------------------------------------

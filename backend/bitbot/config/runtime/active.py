@@ -3,9 +3,13 @@
 
 from __future__ import annotations
 
+import json
 import logging
+import os
+from dataclasses import asdict
 from typing import Dict
 
+from bitbot.config.runtime.presets import _MARKET_PROFILES, CoinPick, default_pick
 from bitbot.config.settings import Config
 
 logger = logging.getLogger(__name__)
@@ -19,12 +23,6 @@ _active_profile: str = ""
 
 
 _active_market_type: str = ""
-
-
-_EXPERIENCES_BY_PROFILE = {
-    "altcoin": "data/experiences_altcoin.jsonl",
-    "meme": "data/experiences_meme.jsonl",
-}
 
 
 def set_active_profile(name: str) -> None:
@@ -47,9 +45,54 @@ def active_market_type() -> str:
     return _active_market_type or getattr(Config, "MARKET_TYPE", "linear")
 
 
-def experiences_path(profile: str) -> str:
-    """Файл опыта сделок для обучения SAC своего профиля (bluechip — общий)."""
-    return _EXPERIENCES_BY_PROFILE.get(profile or "", "data/experiences.jsonl")
+_coin_picks: Dict[str, CoinPick] = {}
+
+
+def set_coin_picks(picks: Dict[str, CoinPick]) -> None:
+    global _coin_picks
+    _coin_picks = dict(picks)
+
+
+def coin_pick(profile: str) -> CoinPick:
+    """Отбор монет профиля: в боте — из настроек, в обучении и бэктесте — из `COIN_PICKS`."""
+    common = CoinPick(Config.SCAN_TOP_N, Config.MIN_VOLUME_USDT, Config.MAX_VOLUME_USDT)
+    base = default_pick(profile) or common
+    if profile in _coin_picks:
+        return _coin_picks[profile]
+    try:
+        sent = json.loads(os.getenv("COIN_PICKS") or "{}").get(profile) or {}
+        return base.changed(sent)
+    except (ValueError, AttributeError):
+        logger.warning("COIN_PICKS не прочитан — отбор монет по умолчанию")
+        return base
+
+
+def sac_model_path(profile: str = "", market: str = "") -> str:
+    """Файл модели SAC профиля и рынка (по умолчанию — выбранных сейчас).
+
+    Один источник пути для торговли, обучения и допуска. На споте и фьючерсах модели
+    разные: спотовая умеет только купить и выйти, фьючерсная ещё и шортить.
+    """
+    cfg = _MARKET_PROFILES.get(profile or active_profile())
+    if not cfg:
+        return Config.SAC_MODEL_PATH
+    path = str(cfg["model_path"])
+    if (market or active_market_type()) != "spot":
+        path = path.replace(".zip", "_futures.zip")
+    return path
+
+
+def train_env(profile: str, market: str = "") -> Dict[str, str]:
+    """Окружение обучения: своя модель, монеты, таймфрейм и рынок."""
+    cfg = _MARKET_PROFILES.get(profile, {})
+    market = market or active_market_type()
+    return {
+        "SAC_MODEL_PATH": sac_model_path(profile, market),
+        "MARKET_TYPE": market,
+        "TRAIN_TOP_N": str(cfg.get("train_top_n", 20)),
+        "BT_TIMEFRAME": str(cfg.get("timeframe", "15m")),
+        "SAC_PROFILE": profile,
+    }
 
 
 def child_env() -> Dict[str, str]:
@@ -63,5 +106,6 @@ def child_env() -> Dict[str, str]:
         "PAPER_TRADING": "true" if Config.PAPER_TRADING else "false",
         "MARKET_TYPE": active_market_type(),
         "SAC_PROFILE": profile,
-        "EXPERIENCES_PATH": experiences_path(profile),
+        # учиться и проверяться надо на тех же монетах, которыми профиль торгует
+        "COIN_PICKS": json.dumps({p: asdict(v) for p, v in _coin_picks.items()}),
     }

@@ -6,7 +6,6 @@ import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
-import pandas as pd
 import pytest
 
 from bitbot.ai.analyzer import AIAnalyzer
@@ -15,8 +14,6 @@ from bitbot.config import ai_providers
 from bitbot.config.settings import Config
 from bitbot.execution import funding as fd
 from bitbot.execution.position_monitor import PositionMonitor
-from bitbot.ml.sac_v2_policy import SACV2Signal
-from bitbot.signals.combiner import SignalCombiner
 from bitbot.storage.trade_history import TradeHistory
 from bitbot.workers import ops as ot
 from bitbot.workers.bot import TradingBot
@@ -64,7 +61,7 @@ def test_flags_default_off_prompt_unchanged(monkeypatch):
     monkeypatch.setattr(Config, "AI_SANITIZE_PROMPT", False)
     # AI_SANITIZE_PROMPT, WS_SHADOW_ENABLED, AI_STRICT_VALIDATION и DATA_QUALITY_GATE
     # по умолчанию следуют PAPER_TRADING — см. test_paper_defaults_follow_paper_trading.
-    for flag in ("AI_RAG_CONTEXT", "SAC_V2_ENABLED", "FUNDING_IN_PNL"):
+    for flag in ("AI_RAG_CONTEXT", "FUNDING_IN_PNL"):
         assert getattr(Config, flag) is False, flag
     assert Config.FORECASTER == "chronos"
     p = AIAnalyzer()._build_prompt([snap()], 1000.0)
@@ -142,17 +139,35 @@ def test_timesfm_forecaster_directions_and_failure_is_neutral():
 
 
 # ── funding ───────────────────────────────────────────────────────────────────
-def test_funding_estimate_sign_and_period():
-    day = 24 * 3600
-    long_ = fd.estimate_effect(
-        "buy", 1.0, 100.0, 100.0, day, 0.0001
-    )  # 3 периода × 100 × 0.0001
-    short = fd.estimate_effect("sell", 1.0, 100.0, 100.0, day, 0.0001)
-    assert long_ == pytest.approx(-0.03) and short == pytest.approx(
-        0.03
-    )  # лонг платит, шорт получает
-    assert fd.estimate_effect("buy", 1.0, 100.0, 100.0, 0, 0.0001) == 0.0
-    assert fd.estimate_effect("buy", 1.0, 100.0, 100.0, day, 0.0) == 0.0
+def rates_api(*rates, contract=True, fail=None):
+    """Биржа, которая списала ставки в моменты 1000 с + 1 ч, + 2 ч…"""
+    rows = [
+        {"timestamp": (1_000.0 + 3600 * (i + 1)) * 1000, "fundingRate": r}
+        for i, r in enumerate(rates)
+    ]
+    market = {"symbol": "X/USDT:USDT", "contract": contract}
+    return SimpleNamespace(
+        exchange=SimpleNamespace(
+            market=lambda s: market,
+            fetch_funding_rate_history=AsyncMock(return_value=rows, side_effect=fail),
+        )
+    )
+
+
+async def test_paper_funding_uses_what_the_exchange_really_charged():
+    api = rates_api(0.001, -0.0004)
+    args = ("X/USDT", "buy", 2.0, 100.0, 110.0)
+    # 2 монеты по средней цене 105, в сумме списано 0.0006: лонг платит, шорт получает
+    assert await fd.paper_effect(api, *args, 1_000.0) == pytest.approx(-0.126)
+    short = ("X/USDT", "sell", 2.0, 100.0, 110.0)
+    assert await fd.paper_effect(api, *short, 1_000.0) == pytest.approx(0.126)
+    assert (
+        await fd.paper_effect(rates_api(), *args, 1_000.0) == 0
+    )  # закрылась до списания
+    assert (
+        await fd.paper_effect(rates_api(1, contract=False), *args, 1.0) is None
+    )  # спот
+    assert await fd.paper_effect(rates_api(fail=OSError("net")), *args, 1.0) is None
 
 
 def test_funding_history_sign_and_sanity():
@@ -193,21 +208,19 @@ def monitor(api=None):
 POS = {"opened_at": 1_000.0, "side": "buy", "qty": 1.0, "entry": 100.0, "lev": 1.0}
 
 
-async def test_monitor_funding_effect_flag_paper_live_and_anomaly(monkeypatch):
+async def test_monitor_funding_follows_the_switch(monkeypatch):
     f = PositionMonitor._funding_effect
-    assert await f(monitor(), "X", POS, 100.0) == 0.0  # флаг выключен
-    monkeypatch.setattr(Config, "FUNDING_IN_PNL", True)
     monkeypatch.setattr(Config, "PAPER_TRADING", True)
-    monkeypatch.setattr(Config, "PAPER_FUNDING_RATE_8H", 0.0001)
-    monkeypatch.setattr("time.time", lambda: 1_000.0 + 8 * 3600)
-    assert await f(monitor(), "X", POS, 100.0) == pytest.approx(
-        -0.01
-    )  # один период, лонг платит
-    assert await f(monitor(), "X", {**POS, "opened_at": None}, 100.0) == 0.0
-    monkeypatch.setattr(
-        Config, "PAPER_FUNDING_RATE_8H", 5.0
-    )  # абсурдная ставка → аномалия отброшена
-    assert await f(monitor(), "X", POS, 100.0) == 0.0
+    monkeypatch.setattr(Config, "FUNDING_IN_PNL", False)
+    assert await f(monitor(rates_api(0.0001)), "X", POS, 100.0) == 0.0
+    monkeypatch.setattr(Config, "FUNDING_IN_PNL", True)
+    assert await f(monitor(rates_api(0.0001)), "X", POS, 100.0) == pytest.approx(-0.01)
+    opened = {**POS, "opened_at": None}
+    assert await f(monitor(rates_api(0.0001)), "X", opened, 100.0) == 0.0
+    # абсурдная ставка → аномалия отброшена
+    assert await f(monitor(rates_api(5.0)), "X", POS, 100.0) == 0.0
+    assert await f(monitor(), "X", POS, 100.0) == 0.0  # сбой не мешает закрытию
+
     monkeypatch.setattr(Config, "PAPER_TRADING", False)
     api = SimpleNamespace(
         exchange=SimpleNamespace(
@@ -223,98 +236,6 @@ async def test_monitor_funding_effect_flag_paper_live_and_anomaly(monkeypatch):
     assert await f(monitor(down), "X", POS, 100.0) == 0.0
 
 
-# ── SAC v2 ────────────────────────────────────────────────────────────────────
-class FakePolicy:
-    def __init__(self, loaded=True, target=0.8):
-        self.loaded, self.target = loaded, target
-
-    def target_exposure(self, df, exposure, pnl):
-        return self.target
-
-
-def v2(tmp_path, **kw):
-    s = SACV2Signal(str(tmp_path / "sac_v2.zip"))
-    s.policy = FakePolicy(**kw)
-    s.candles_provider = lambda sym: pd.DataFrame({"close": [1.0, 2.0]})
-    return s
-
-
-def test_sac_v2_signal_actions_and_safe_defaults(tmp_path):
-    s = v2(tmp_path, target=0.8)
-    out = s.get_signal({"symbol": "BTC/USDT"}, 1000.0)
-    assert (
-        out["action"] == "buy"
-        and out["confidence"] == 0.8
-        and out["target_exposure"] == 0.8
-    )
-    s.position_provider = lambda sym: (0.7, 0.0)
-    assert (
-        s.get_signal({"symbol": "BTC/USDT"}, 1000.0)["action"] == "hold"
-    )  # внутри полосы
-    s.policy.target = -0.6
-    assert s.get_signal({"symbol": "BTC/USDT"}, 1000.0)["action"] == "sell"
-    s.candles_provider = None
-    assert s.get_signal({"symbol": "BTC/USDT"}, 1000.0)["action"] == "hold"
-    assert (
-        v2(tmp_path, loaded=False).get_signal({"symbol": "X"}, 1.0)["action"] == "hold"
-    )
-    boom = v2(tmp_path)
-    boom.policy.target_exposure = MagicMock(side_effect=RuntimeError("x"))
-    assert boom.get_signal({"symbol": "X"}, 1.0)["action"] == "hold"
-
-
-def test_sac_v2_requires_registry_approval(tmp_path, monkeypatch):
-    from bitbot.ml.model_registry import ModelRegistry
-
-    s = v2(tmp_path)
-    monkeypatch.setattr(Config, "PAPER_TRADING", True)
-    monkeypatch.setattr(Config, "SAC_REQUIRE_APPROVAL", True)
-    assert s.stage == "unregistered" and not s.tradable
-    reg = ModelRegistry(str(tmp_path / "registry.json"))
-    reg.register("m", s.model_path)
-    reg.promote(
-        "m",
-        {"walk_forward": {"passed": True, "n_folds": 3}, "dataset_version": "d"},
-        "t",
-    )
-    reg.promote("m", {"approved_by": "owner"}, "t")
-    assert s.stage == "paper" and s.tradable
-    monkeypatch.setattr(Config, "PAPER_TRADING", False)
-    assert not s.tradable  # в Live paper недостаточно
-
-
-def test_combiner_gives_v2_the_cycle_candles(tmp_path):
-    s = v2(tmp_path)
-    c = SignalCombiner(MagicMock(), rc=MagicMock(), sac=s)
-    df = pd.DataFrame({"close": [1.0] * 5})
-    c._market_data = {"BTC/USDT": df}
-    assert (
-        s.candles_provider("BTC/USDT") is df and s.candles_provider("ETH/USDT") is None
-    )
-
-
-def test_bot_sac_position_is_signed_exposure_and_zero_without_position():
-    me = SimpleNamespace(
-        _monitored={
-            "BTC/USDT": {
-                "side": "sell",
-                "qty": 2.0,
-                "entry": 100.0,
-                "balance_at_entry": 1000.0,
-            },
-            "ETH/USDT": {
-                "side": "buy",
-                "qty": 1.0,
-                "entry": 100.0,
-                "balance_at_entry": 0.0,
-            },
-        }
-    )
-    assert TradingBot._sac_position(me, "BTC/USDT") == (-0.2, 0.0)
-    assert TradingBot._sac_position(me, "ETH/USDT") == (0.0, 0.0)
-    assert TradingBot._sac_position(me, "XRP/USDT") == (0.0, 0.0)
-
-
 # ── готовность режимов → приложение ───────────────────────────────────────────
 def test_mode_readiness_published_to_redis_for_the_app():
     sac = SimpleNamespace(loaded=False, approved=False)
@@ -322,9 +243,10 @@ def test_mode_readiness_published_to_redis_for_the_app():
         combiner=SimpleNamespace(sac=sac),
         ai=SimpleNamespace(enabled=True),
         _bus=MagicMock(),
+        publish_ops_status=MagicMock(),
     )
     me._mode_readiness = lambda: TradingBot._mode_readiness(me)
-    assert TradingBot._mode_readiness(me)["hybrid"] == {
+    assert TradingBot._mode_readiness(me)["dqn"] == {
         "ready": False,
         "reason": "sac_model_missing",
     }

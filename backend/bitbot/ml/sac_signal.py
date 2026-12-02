@@ -1,297 +1,257 @@
-"""
-Инференс SAC-сигналов (SB3) для торгового бота.
+"""Нейросеть SAC в торговле: сколько держать по каждой монете.
 
-Конвертирует снэпшот рынка в вектор наблюдения (OBS_DIM=22),
-выполняет детерминированный инференс SAC и возвращает
-{action, confidence, source="sac"}.
+Сеть видит ровно то, на чём училась (`sac_features`): закрытые свечи монеты, BTC, ставку
+funding и свою позицию. Ответ — доля от −1 (полный шорт) до +1 (полный лонг) размера одной
+сделки. По нему бот открывает сделку (`get_signal`), а открытую нейросетью — уменьшает или
+закрывает (`keep_fraction`). Доля — не вероятность выигрыша: «0.8» значит «держать много».
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import os
-from typing import Any, Dict, Optional
+import time
+from typing import Any, Callable, Dict, Mapping, Optional
 
 import numpy as np
+import pandas as pd
 
+from bitbot.config.runtime import sac_model_path
 from bitbot.config.settings import Config
-from bitbot.ml.rl_env import HOLD_ZONE
+from bitbot.ml.sac_features import MIN_TAIL, WARMUP, build_features, position_features
+from bitbot.ml.sac_net import Ensemble
 
 logger = logging.getLogger(__name__)
 
-# Колонки obs[0..10] — рыночные фичи (порядок совпадает с TradingEnv)
-_MARKET_COLS = [
-    "open",
-    "high",
-    "low",
-    "close",
-    "volume",
-    "rsi",
-    "macd",
-    "macd_signal",
-    "bb_upper",
-    "bb_middle",
-    "bb_lower",
-]
+BTC = "BTC/USDT"
+_HOLD: Dict[str, Any] = {"action": "hold", "confidence": 0.0, "source": "sac"}
 
 
-def _snap_to_obs(
-    snap: Dict[str, Any],
-    norm_stats: Optional[Dict[str, list]],
-    balance: float,
-    position: float = 0.0,
-    entry_price: float = 0.0,
-) -> np.ndarray:
-    """
-    Строит вектор наблюдения shape=(OBS_DIM,) из снэпшота MarketScanner.
-
-    Структура obs совпадает с TradingEnv._get_observation():
-        [open, high, low, close, volume, rsi, macd, macd_signal,
-         bb_upper, bb_middle, bb_lower, balance, position, current_value,
-         funding_rate_norm, ob_imbalance, pcr_norm, fear_greed_norm,
-         iv_skew_norm, basis_norm, google_trends_norm]
-
-    Использует точные OHLCV-значения из snap["ohlcv"] (добавлены
-    в MarketScanner.build_snapshot()). Если поле отсутствует —
-    fallback к snap["price"] для цен и к training-mean для volume.
-
-    :param snap: Снэпшот из MarketScanner.build_snapshot().
-    :param norm_stats: Словарь {col: [mean, std]} из train_sac или None.
-    :param balance: Свободный баланс USDT.
-    :param position: Текущий размер позиции (в единицах актива).
-    :param entry_price: Цена входа в позицию.
-    :return: float32-массив shape=(OBS_DIM,).
-    """
-    ind = snap.get("indicators", {})
-    ohlcv = snap.get("ohlcv", {})
-    price = float(snap.get("price", 0.0))
-
-    open_ = float(ohlcv.get("open", price))
-    high = float(ohlcv.get("high", price))
-    low = float(ohlcv.get("low", price))
-    close = float(ohlcv.get("close", price))
-
-    # Для volume: если нет ohlcv — используем training-mean, чтобы
-    # нормализация давала 0 (нейтральный сигнал), а не выброс.
-    vol_mean = norm_stats["volume"][0] if norm_stats and "volume" in norm_stats else 0.0
-    volume = float(ohlcv.get("volume", vol_mean))
-
-    # MACD: предпочитаем числовое значение из ohlcv, иначе
-    # декодируем строку "bullish"/"bearish" из indicators.
-    raw_macd = ohlcv.get("macd", ind.get("macd", 0))
-    if isinstance(raw_macd, str):
-        macd_val = 1.0 if raw_macd == "bullish" else -1.0
-    else:
-        macd_val = float(raw_macd)
-
-    macd_signal_val = float(ohlcv.get("macd_signal", 0.0))
-
-    bb_w = float(ind.get("bb_width", 0.04))
-    bb_upper = price * (1.0 + bb_w / 2.0)
-    bb_lower = price * (1.0 - bb_w / 2.0)
-
-    # Новые фичи (индексы 14-20) из market_context снэпшота
-    ctx = snap.get("market_context", {})
-    funding_raw = float(ctx.get("funding_rate", 0.0))
-    ob_imb = float(ctx.get("ob_imbalance", 0.0))
-    pcr_raw = float(ctx.get("pcr", 1.0))
-    fg_raw = float(ctx.get("fear_greed", 50.0))
-    iv_raw = float(ctx.get("iv_skew", 0.0))
-    basis_raw = float(ctx.get("basis_pct", 0.0))
-    gt_raw = float(ctx.get("google_trends", 50.0))
-
-    initial_balance = max(Config.INITIAL_BALANCE, 1.0)
-    p = close if close > 0 else 1.0  # защита от деления на 0
-    atr_val = float(ind.get("atr", price * 0.01))
-
-    return np.array(
-        [
-            open_ / p - 1.0,  # [0]  open_rel
-            high / p - 1.0,  # [1]  high_rel
-            low / p - 1.0,  # [2]  low_rel
-            1.0 if position > 0 else 0.0,  # [3]  in_position
-            float(np.log1p(max(volume, 0.0)) / 15.0),  # [4]  vol_norm
-            float(ind.get("rsi", 50.0)) / 100.0,  # [5]  rsi_norm
-            macd_val / p,  # [6]  macd_norm
-            macd_signal_val / p,  # [7]  macd_sig_norm
-            bb_upper / p - 1.0,  # [8]  bb_upper_rel
-            float(ind.get("bb_middle", price)) / p - 1.0,  # [9]  bb_mid_rel
-            bb_lower / p - 1.0,  # [10] bb_lower_rel
-            balance / initial_balance,  # [11] balance_norm
-            (position * price) / initial_balance,  # [12] pos_value_norm
-            (balance + position * price) / initial_balance,  # [13] val_norm
-            funding_raw * 1000.0,  # [14] funding_rate_norm
-            float(np.clip(ob_imb, -1.0, 1.0)),  # [15] ob_imbalance
-            float(np.clip(pcr_raw / 3.0, 0.0, 1.0)),  # [16] pcr_norm
-            fg_raw / 100.0,  # [17] fear_greed_norm
-            float(np.clip(iv_raw / 20.0, -1.0, 1.0)),  # [18] iv_skew_norm
-            float(np.clip(basis_raw / 5.0, -1.0, 1.0)),  # [19] basis_norm
-            gt_raw / 100.0,  # [20] google_trends_norm
-            atr_val / p,  # [21] atr_norm
-        ],
-        dtype=np.float32,
-    )
-
-
-_MAX_OUTLIER_FRAC: float = 0.4  # fraction of market features >3σ before skipping
-_DISABLE_AFTER_DRIFTS: int = 10  # consecutive drifty calls before model is disabled
+def closed_candles(df: pd.DataFrame, now_ms: Optional[int] = None) -> pd.DataFrame:
+    """Свечи с колонкой `timestamp` (мс) без последней незакрытой: сеть таких не видела."""
+    out = df
+    if "timestamp" not in out:
+        index = pd.DatetimeIndex(out.index)
+        out = out.assign(timestamp=index.astype("int64") // 1_000_000)
+    elif not np.issubdtype(out["timestamp"].dtype, np.number):
+        ts = pd.to_datetime(out["timestamp"], utc=True)
+        out = out.assign(timestamp=ts.astype("int64") // 1_000_000)
+    if len(out) < 2:
+        return out
+    step = int(out["timestamp"].diff().median())
+    now = now_ms if now_ms is not None else int(time.time() * 1000)
+    return out.iloc[:-1] if int(out["timestamp"].iloc[-1]) + step > now else out
 
 
 class SACSignal:
-    """
-    Инференс SAC-модели (Stable-Baselines3) для одного снэпшота рынка.
-
-    Загружает модель из Config.SAC_MODEL_PATH.
-    При отсутствии файла модели возвращает hold с conf=0.
-    """
+    """Модель выбранного профиля и рынка; меняется на ходу, файл модели перечитывается."""
 
     def __init__(self) -> None:
-        """Инициализирует и пытается загрузить SAC-модель."""
-        self.logger = logging.getLogger(__name__)
-        self._model: Any = None
-        self._norm_stats: Optional[Dict[str, list]] = None
         self.loaded = False
-        self._mtime: float = 0.0
-        self._consecutive_drifts: int = 0
-        self._try_load()
+        self._model: Any = None
+        self._meta: Dict[str, Any] = {}
+        self._path = ""
+        self._mtime = 0.0
+        self._judged: Dict[str, int] = {}  # монета → последнее решение по её сделке
+        # Поставляет бот: свечи монеты в этом цикле.
+        self.candles_provider: Callable[[str], Optional[pd.DataFrame]] = (
+            lambda symbol: None
+        )
+        self.reload_if_updated()
+
+    # ── допуск ────────────────────────────────────────────────────────────────
 
     @property
     def stage(self) -> str:
-        """Стадия загруженного файла модели в реестре (`unregistered`, если не внесён)."""
-        from bitbot.ml.model_registry import (
-            ModelRegistry,
-            default_registry_path,
-        )  # noqa: PLC0415
+        """Стадия файла модели в реестре (`unregistered`, если не внесён)."""
+        from bitbot.ml.model_registry import ModelRegistry, default_registry_path
 
-        path = Config.SAC_MODEL_PATH
+        path = sac_model_path()
         return ModelRegistry(default_registry_path(path)).stage_of_path(path)
 
     @property
     def approved(self) -> bool:
-        """Допущена ли модель к исполнению сделок в текущем режиме (Paper/Live)."""
+        """Допущена ли модель к сделкам в текущем режиме (Paper/Live)."""
         if not getattr(Config, "SAC_REQUIRE_APPROVAL", True):
             return True
-        from bitbot.ml.model_registry import EXECUTABLE  # noqa: PLC0415
+        from bitbot.ml.model_registry import EXECUTABLE
 
         return self.stage in EXECUTABLE["paper" if Config.PAPER_TRADING else "live"]
 
     @property
     def tradable(self) -> bool:
-        """Модель загружена И допущена реестром: только такая может решать."""
+        """Модель загружена И допущена: только такая может решать."""
         return bool(self.loaded and self.approved)
 
-    def _try_load(self) -> None:
-        """
-        Загружает SAC-модель и norm_stats из файловой системы.
+    @property
+    def model_id(self) -> str:
+        """Какая именно модель отвечает: после переобучения счёт против AI начинается заново."""
+        if not self.loaded:
+            return ""
+        return f"{os.path.basename(self._path)}:{int(self._mtime)}"
 
-        Проверяет SAC_MODEL_PATH из конфига. Если файл не найден —
-        логирует предупреждение и оставляет loaded=False.
-        """
-        try:
-            from stable_baselines3 import SAC  # noqa: PLC0415
-        except ImportError:
-            self.logger.error(
-                "stable-baselines3 не установлен. " "pip install stable-baselines3"
-            )
-            return
+    @property
+    def stop(self) -> float:
+        """Стоп-лосс, с которым модель училась (доля цены входа)."""
+        return float(self._meta.get("stop") or 0.05)
 
-        path = Config.SAC_MODEL_PATH
-        if not path or not os.path.exists(path):
-            self.logger.warning(
-                "SAC-модель не найдена. "
-                "Обучите её в приложении: Обучение → SAC (или python -m bitbot.ml.train_sac)"
-            )
-            return
-
-        try:
-            self._model = SAC.load(path)
-            self.loaded = True
-            self._mtime = os.path.getmtime(path)
-            self.logger.info("SAC загружен из %s", path)
-        except Exception as e:
-            self.logger.warning("Ошибка загрузки SAC: %s", e)
-            return
-
-        norm_path = path.replace(".zip", "_norm_stats.json")
-        if os.path.exists(norm_path):
-            try:
-                with open(norm_path, encoding="utf-8") as f:
-                    self._norm_stats = json.load(f)
-                self.logger.info("Norm stats загружены из %s", norm_path)
-            except (OSError, json.JSONDecodeError) as e:
-                self._norm_stats = None
-                self.logger.warning("Ошибка загрузки norm stats: %s", e)
-        else:
-            self.logger.warning("Norm stats не найдены — инференс без нормализации")
-
-    def get_signal(
-        self,
-        snap: Dict[str, Any],
-        balance: float,
-        position: float = 0.0,
-        entry_price: float = 0.0,
-    ) -> Dict[str, Any]:
-        """
-        Выполняет детерминированный инференс SAC для одного снэпшота.
-
-        SAC возвращает непрерывное действие a ∈ [-1, 1]:
-            a > HOLD_ZONE  → BUY,  confidence = a
-            a < -HOLD_ZONE → SELL, confidence = |a|
-            else           → HOLD, confidence = 0
-
-        :param snap: Снэпшот из MarketScanner.build_snapshot().
-        :param balance: Свободный баланс USDT.
-        :param position: Текущий размер позиции (в единицах актива).
-        :param entry_price: Цена входа в позицию.
-        :return: Словарь {action, confidence, source="sac"}.
-        """
-        default: Dict[str, Any] = {
-            "action": "hold",
-            "confidence": 0.0,
-            "source": "sac",
-        }
-        if not self.loaded or self._model is None:
-            return default
-
-        try:
-            obs = _snap_to_obs(snap, self._norm_stats, balance, position, entry_price)
-            action, _ = self._model.predict(obs, deterministic=True)
-            a = float(action[0])
-
-            if a > HOLD_ZONE:
-                return {
-                    "symbol": snap.get("symbol", ""),
-                    "action": "buy",
-                    "confidence": round(a, 3),
-                    "source": "sac",
-                }
-            if a < -HOLD_ZONE:
-                return {
-                    "symbol": snap.get("symbol", ""),
-                    "action": "sell",
-                    "confidence": round(abs(a), 3),
-                    "source": "sac",
-                }
-            return default
-
-        except Exception as e:
-            self.logger.error("Ошибка инференса SAC: %s", e, exc_info=True)
-            return default
-
-    # ── Вариант 1: горячая перезагрузка модели ───────────────────────────────
+    # ── файл модели ───────────────────────────────────────────────────────────
 
     def reload_if_updated(self) -> bool:
-        """Перезагружает модель если файл изменился (тренер сохранил новую версию)."""
-        path = Config.SAC_MODEL_PATH
-        if not path or not os.path.exists(path):
+        """Держит в памяти модель выбранного профиля и её последнюю версию."""
+        from bitbot.ml.train_sac import meta_path, read_meta
+
+        path = sac_model_path()
+        try:
+            mtime = max(os.path.getmtime(path), os.path.getmtime(meta_path(path)))
+        except OSError:
+            mtime = 0.0
+        if path == self._path and mtime == self._mtime:
+            return False
+        # Сменили профиль или файл: чужая модель не решает, даже если своей ещё нет.
+        self._path, self._mtime = path, mtime
+        self._model, self._meta, self.loaded = None, {}, False
+        meta = read_meta(path)
+        if not mtime or meta is None:
+            logger.warning(
+                "Модель SAC не обучена или от прежнего движка (%s). Обучите её в "
+                "приложении: Обучение → Нейросеть SAC",
+                path,
+            )
             return False
         try:
-            mtime = os.path.getmtime(path)
-        except OSError:
+            self._model = Ensemble.load(path)
+        except Exception as exc:
+            logger.warning("Модель SAC не прочиталась (%s): %s", path, exc)
             return False
-        if mtime <= self._mtime:
-            return False
-        self.logger.info("SAC model updated on disk — reloading...")
-        self._try_load()
+        self._meta, self.loaded = meta, True
+        logger.info("Модель SAC загружена: %s", path)
         return True
+
+    # ── решение ───────────────────────────────────────────────────────────────
+
+    def target(
+        self,
+        symbol: str,
+        funding: float = 0.0,
+        position: Optional[Mapping[str, Any]] = None,
+    ) -> Optional[float]:
+        """Сколько держать: доля −1…+1; None — модели или свечей нет.
+
+        :param position: открытая позиция бота; None — позиции нет.
+        """
+        if not self.loaded:
+            return None
+        try:
+            df = self.candles_provider(symbol)
+            if df is None or len(df) < WARMUP + 6:
+                return None
+            tail = self._decision_tail(symbol, df, position)
+            if tail is None:
+                return None
+            btc = df if symbol == BTC else self.candles_provider(BTC)
+            if btc is None or len(btc) < WARMUP + 6:
+                return None  # без рынка сеть видела бы не то, чему училась
+            price = closed_candles(btc).drop_duplicates("timestamp")
+            tail = tail.assign(
+                btc_close=tail["timestamp"]
+                .map(price.set_index("timestamp")["close"])
+                .ffill()
+                .to_numpy(),
+                funding_rate=funding if self._meta["market"] != "spot" else 0.0,
+            )
+            row = build_features(tail).iloc[-1]
+            stats = self._meta["stats"]
+            z = [
+                (row[n] - stats[n]["mean"]) / (stats[n]["std"] or 1.0)
+                for n in row.index
+            ]
+            own = self._own_position(position, tail)
+            obs = np.concatenate([np.array(z, np.float32), own]).astype(np.float32)
+            low = 0.0 if self._meta["market"] == "spot" else -1.0
+            return float(np.clip(self._model(obs)[0], low, 1.0))
+        except Exception as exc:  # сбой расчёта — нет мнения, а не сбой цикла
+            logger.error("SAC: расчёт по %s не удался: %s", symbol, exc, exc_info=True)
+            return None
+
+    def _decision_tail(
+        self,
+        symbol: str,
+        df: pd.DataFrame,
+        position: Optional[Mapping[str, Any]],
+    ) -> Optional[pd.DataFrame]:
+        """Свечи по последнюю, на которой принимается решение (раз в `DECIDE_EVERY`).
+
+        Открытую сделку пересматриваем один раз на решение: повтор на тех же свечах, но уже
+        с уменьшенной позицией — вопрос, которого в обучении не было.
+        """
+        from bitbot.ml.sac_env import decision_candles
+
+        candles = closed_candles(df)
+        ts = candles["timestamp"].to_numpy(np.int64)
+        marks = np.flatnonzero(decision_candles(ts))
+        if not len(marks):
+            return None
+        last = int(marks[-1])
+        if position is not None:
+            step = int(np.median(np.diff(ts)))
+            made_at = int(ts[last]) + step
+            opened = float(position.get("opened_at") or 0.0) * 1000
+            if opened >= made_at or self._judged.get(symbol) == made_at:
+                return None
+            self._judged[symbol] = made_at
+        return candles.iloc[: last + 1].tail(MIN_TAIL)
+
+    @staticmethod
+    def _own_position(
+        position: Optional[Mapping[str, Any]], candles: pd.DataFrame
+    ) -> np.ndarray:
+        if not position:
+            return position_features(0.0, 0.0, 0.0)
+        side = 1.0 if position.get("side", "buy") == "buy" else -1.0
+        price = float(candles["close"].iloc[-1])
+        entry = float(position.get("entry") or price)
+        step = float(candles["timestamp"].diff().median()) / 1000
+        now = float(candles["timestamp"].iloc[-1]) / 1000 + step
+        opened = float(position.get("opened_at") or 0.0)
+        age = max(0.0, (now - opened) / step) if opened and step else 0.0
+        return position_features(
+            side * held_share(position), side * (price / entry - 1.0), age
+        )
+
+    def get_signal(self, snap: Dict[str, Any], balance: float = 0.0) -> Dict[str, Any]:
+        """Открывать ли сделку по монете: {action, confidence, size}; confidence = доля."""
+        symbol = str(snap.get("symbol", ""))
+        ctx = snap.get("market_context") or {}
+        t = self.target(symbol, float(ctx.get("funding_rate") or 0.0))
+        if not t:
+            return {**_HOLD, "symbol": symbol}
+        return {
+            "symbol": symbol,
+            "action": "buy" if t > 0 else "sell",
+            "confidence": round(abs(t), 3),
+            "size": round(abs(t), 3),
+            "source": "sac",
+        }
+
+
+def held_share(position: Mapping[str, Any]) -> float:
+    """Какая часть полной сделки держится сейчас: 1 — вся, 0.4 — уменьшена."""
+    full = float(position.get("sac_full_qty") or 0.0)
+    return min(1.0, float(position.get("qty") or 0.0) / full) if full > 0 else 1.0
+
+
+def keep_fraction(position: Mapping[str, Any], target: float) -> float:
+    """Какую долю позиции оставить: 1 — не трогать, 0 — закрыть.
+
+    Доливать бот не умеет, поэтому «держать больше» — это «не трогать». Мелкие поправки
+    не делаются — те же правила, что в обучении (`sac_env.apply_band`).
+    """
+    from bitbot.ml.sac_env import apply_band
+
+    side = 1.0 if position.get("side", "buy") == "buy" else -1.0
+    now = held_share(position)
+    new = side * apply_band(side * now, target)
+    if new <= 0:
+        return 0.0
+    return min(1.0, new / now)

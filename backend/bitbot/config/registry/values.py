@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import time
+from glob import glob
 from typing import Any, Dict, List, Optional, Tuple
 
 from bitbot.config import keys
@@ -175,6 +176,12 @@ def current_values(config_cls: Any, rc: Any, r: Any) -> Dict[str, Dict[str, Any]
     return out
 
 
+def trained_models(config_cls: Any) -> List[str]:
+    """Паспорта моделей SAC нынешнего движка, любого профиля."""
+    folder = os.path.dirname(str(config_cls.SAC_MODEL_PATH)) or "."
+    return glob(os.path.join(folder, "*.meta.json"))
+
+
 def validate_patch(
     config_cls: Any, patch: Dict[str, Any], current: Dict[str, Dict[str, Any]]
 ) -> Tuple[Dict[str, Any], Dict[str, str]]:
@@ -204,6 +211,10 @@ def validate_patch(
     merged.update({k: v for k, v in values.items() if v is not None})
     if merged.get("LEVERAGE_MIN", 1) > merged.get("LEVERAGE_MAX", 20):
         errors["LEVERAGE_MIN"] = "Минимальное плечо больше максимального."
+    if values.get("MODE") == "dqn" and not trained_models(config_cls):
+        errors["MODE"] = (
+            "Нейросеть ещё не обучена. Обучите её: Обучение → Нейросеть SAC."
+        )
     if errors:
         return values, errors
 

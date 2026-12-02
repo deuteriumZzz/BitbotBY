@@ -102,3 +102,19 @@ def ohlcv_flat():
 @pytest.fixture
 def ohlcv_downtrend():
     return make_ohlcv(n=100, trend=-0.002)
+
+
+@pytest.fixture(autouse=True)
+def _no_live_coin_classes(monkeypatch, tmp_path):
+    """Тесты не зависят от справочника монет, который скачал работающий бот."""
+    from bitbot.market import coin_classes
+
+    monkeypatch.setattr(coin_classes, "PATH", str(tmp_path / "coin_classes.json"))
+
+
+@pytest.fixture(autouse=True)
+def _no_live_ai_log(monkeypatch, tmp_path):
+    """Тесты не пишут в журнал AI работающего бота."""
+    from bitbot.storage import ai_log
+
+    monkeypatch.setattr(ai_log, "DIR", str(tmp_path / "ai_log"))

@@ -19,10 +19,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import threading
+import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
+
+logger = logging.getLogger(__name__)
 
 STAGES = ("candidate", "validated", "paper", "shadow", "canary", "production")
 ENDED = ("rejected", "retired")
@@ -288,3 +292,45 @@ class ModelRegistry:
             }
         )
         entry["stage"] = dst
+
+
+# Что из итога обучения видит приложение.
+MODEL_METRICS = (
+    "sac_pct",  # результат типичной монеты за все проверочные отрезки, %
+    "bh_pct",  # «купить и держать» на тех же отрезках, %
+    "unseen_pct",  # то же на монетах, которых модель не видела
+    "cmp_pct",  # новая и
+    "prev_pct",  # прежняя модели на последнем отрезке — для сравнения
+    "coins",
+    "coins_profit",
+    "folds",
+    "folds_won",
+    "passed",  # обыграла рынок после издержек, и это не случайность
+    "reasons",
+    "in_market",
+    "trades",
+    "stops",
+)
+
+
+def is_worse(result: Optional[Dict[str, Any]]) -> bool:
+    """Допускать не советуем: преимущества над рынком проверка не нашла."""
+    return bool(result) and not result.get("passed")  # type: ignore[union-attr]
+
+
+def register_trained(
+    path: str, profile: str, res: Optional[Dict[str, Any]]
+) -> Optional[Dict[str, Any]]:
+    """Новый файл модели — кандидат в реестре; торговать без допуска не может."""
+    metrics: Dict[str, Any] = {k: res[k] for k in MODEL_METRICS if res and k in res}
+    if res:
+        metrics["worse"] = is_worse(res)
+    stamp = time.strftime("%Y%m%d%H%M%S")
+    mid = f"sac_{profile or 'default'}_{stamp}_{file_sha256(path)[:8]}"
+    try:
+        return ModelRegistry(default_registry_path(path)).register(
+            mid, path, metrics=metrics
+        )
+    except (PromotionError, OSError) as exc:
+        logger.warning("model registry: %s", exc)
+        return None

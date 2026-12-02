@@ -51,6 +51,7 @@ def _make_cfg(paper: bool = True, auto: bool = True, max_pos: int = 3):
     cfg.MAX_POSITIONS = max_pos
     cfg.MAX_CORRELATION = 0.0  # отключаем защиту по корреляции в большинстве тестов
     cfg.RISK_PER_TRADE = 0.02
+    cfg.MAX_POSITION_SIZE = 1.0
     cfg.INITIAL_BALANCE = 1000.0
     cfg.COMMISSION_RATE = 0.001
     cfg.TIMEFRAME = "15m"
@@ -80,6 +81,7 @@ def make_bot(balance: float = 1000.0):
             cfg.MAX_POSITIONS = 3
             cfg.MAX_CORRELATION = 0.0
             cfg.RISK_PER_TRADE = 0.02
+            cfg.MAX_POSITION_SIZE = 1.0
             cfg.INITIAL_BALANCE = balance
             cfg.COMMISSION_RATE = 0.001
             cfg.TIMEFRAME = "15m"

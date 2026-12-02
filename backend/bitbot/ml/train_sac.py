@@ -1,638 +1,542 @@
-"""
-Обучение SAC-агента (Soft Actor-Critic) на исторических данных торговли.
+"""Обучение нейросети SAC: одна модель на профиль монет и рынок.
 
-Сохраняет модель, нормализационную статистику и резервные копии.
+Как устроена проверка. История (до двух лет) делится по датам. Первая половина — только учёба
+и подбор параметров (`tune_sac`), остаток — `FOLDS` отрезков подряд. На каждом отрезке модель учится заново на всём, что было
+до него (с зазором), и торгует отрезок, которого не видела: с комиссией, проскальзыванием,
+funding и стопом. Каждая пятая монета в учёбу не идёт совсем: так видно, знает ли сеть рынок
+или выучила конкретные графики. Итог — вердикт `promotion_verdict` после всех издержек.
+
+На каждом отрезке учатся `NETS` сетей с разного случайного начала, решает их среднее: удача
+одной сети не должна сойти за умение.
+
+Сохраняется модель последнего отрезка: она видела больше всего данных. Она — кандидат;
+торгует только после допуска владельца (см. `model_registry`).
+
+Запуск: `python -m bitbot.ml.train_sac` (окружение задаёт бот, см. `runtime.train_env`).
+Прогресс — строки `TRAIN_PROGRESS:{json}`, итог — `TRAIN_RESULT:{json}`.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import multiprocessing as mp
 import os
 import shutil
 import sys
+import time
 from datetime import datetime
-from typing import Any, Dict, Optional
+from glob import glob
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
 
+from bitbot.ml import dataset as ds
+from bitbot.ml import evaluation as ev
+from bitbot.ml.sac_env import DECIDE_EVERY, Coin, TradingEnv, make_coin, run_policy
+from bitbot.ml.sac_features import FEATURE_NAMES, FEATURE_VERSION
+from bitbot.ml.sac_net import Ensemble, Net, from_sb3
+
 logger = logging.getLogger(__name__)
 
-# bluechip / пусто → sac_model.zip (дефолт), altcoin → sac_model_altcoin.zip
-MODEL_PATH = os.getenv(
-    "SAC_MODEL_PATH",
-    (
-        "models/sac_model_altcoin.zip"
-        if os.getenv("SAC_PROFILE") == "altcoin"
-        else "models/sac_model.zip"
-    ),
-)
-# Количество шагов обучения (переопределяется env-переменной TOTAL_TIMESTEPS)
-TOTAL_TIMESTEPS = int(os.getenv("TOTAL_TIMESTEPS", "500000"))
-# Доля данных для обучения (остаток — тестовая выборка)
-TRAIN_SPLIT = 0.8
-# Walk-forward: обучаем на N месяцах, тестируем на M, сдвигаем на M
-_WF_TRAIN_MONTHS = 4
-_WF_STEP_MONTHS = 1
-_CANDLES_PER_MONTH = 2880  # 15m * 24h * 30d
-_PROGRESS_EVERY = 5000  # шагов между TRAIN_PROGRESS строками
+FOLDS = 4
+NETS = 3
+MIN_TRAIN = 0.5  # доля истории только для учёбы
+EMBARGO = 672  # свечей между учёбой и проверкой: окна признаков не пересекаются
+UNSEEN_EVERY = 5  # каждая пятая монета — только для проверки
+_MAX_CANDLES = 24 * 2880  # на монету: два года на 15m, восемь месяцев на 5m
+_MAX_TOTAL = 1_500_000  # на все монеты: больше не помещается в память
+MONTHS = 24.0
+_NET = {"tiny": [32, 32], "small": [64, 64], "medium": [128, 128], "large": [256, 256]}
+# Пока параметры не подобраны. Выбраны на первом отрезке и на искусственных рядах: сеть находит
+# и сильную, и слабую закономерность, а на чистом шуме почти не торгует. Сеть крупнее или
+# «дальновиднее» (gamma ближе к 1) меняла сделку через раз и отдавала всё комиссиям.
+DEFAULTS: Dict[str, Any] = {
+    "learning_rate": 3e-4,
+    "batch_size": 256,
+    "tau": 0.01,
+    "gamma": 0.9,
+    "net_arch": "small",
+}
 
 
-class _ProgressCallback:
-    """stable-baselines3 BaseCallback that emits TRAIN_PROGRESS lines."""
-
-    def __new__(cls, total_timesteps: int) -> Any:  # type: ignore[misc]
-        import time as _time
-
-        from stable_baselines3.common.callbacks import BaseCallback
-
-        class _Impl(BaseCallback):
-            def __init__(self) -> None:
-                super().__init__(verbose=0)
-                self._total = total_timesteps
-                self._last_report = 0
-                self._start_time: float | None = None
-
-            def _on_training_start(self) -> None:
-                self._start_time = _time.time()
-
-            def _on_step(self) -> bool:
-                step = self.num_timesteps
-                if step - self._last_report >= _PROGRESS_EVERY:
-                    self._last_report = step
-                    pct = round(step / self._total * 100, 1)
-                    elapsed = _time.time() - (self._start_time or _time.time())
-                    eta_min = (
-                        int((elapsed / step) * (self._total - step) / 60)
-                        if step > 0
-                        else None
-                    )
-                    data = {
-                        "pct": pct,
-                        "step": step,
-                        "total": self._total,
-                        "eta_min": eta_min,
-                    }
-                    print(
-                        f"TRAIN_PROGRESS:{json.dumps(data)}",
-                        file=sys.stdout,
-                        flush=True,
-                    )
-                return True
-
-            def _on_training_end(self) -> None:
-                data = {
-                    "pct": 100.0,
-                    "step": self._total,
-                    "total": self._total,
-                    "eta_min": 0,
-                }
-                print(
-                    f"TRAIN_PROGRESS:{json.dumps(data)}",
-                    file=sys.stdout,
-                    flush=True,
-                )
-
-        return _Impl()
+# ── Файлы модели ──────────────────────────────────────────────────────────────
 
 
-def _backup_existing_model(path: str, keep: int = 2) -> str:
-    """
-    Создаёт резервную копию модели перед перезаписью.
-    Оставляет только последние `keep` бэкапов — старые удаляются.
+def market_type() -> str:
+    """spot — только лонг; linear — лонг и шорт."""
+    return "spot" if os.getenv("MARKET_TYPE", "linear") == "spot" else "linear"
 
-    :param path: Путь к файлу модели (с .zip или без).
-    :param keep: Сколько бэкапов хранить (по умолчанию 2).
-    :return: Путь к бэкапу или пустая строка если модели не было.
-    """
-    from glob import glob
 
-    zip_path = path if path.endswith(".zip") else path + ".zip"
-    if not os.path.exists(zip_path):
+def hyperparams_path(profile: str) -> str:
+    """Параметры, подобранные для профиля и рынка: у каждой модели свой файл."""
+    suffix = f"_{profile}" if profile in ("altcoin", "meme") else ""
+    futures = "_futures" if market_type() != "spot" else ""
+    return f"models/best_hyperparams{suffix}{futures}.json"
+
+
+def meta_path(model_path: str) -> str:
+    """Паспорт модели: версия признаков, нормализация, стоп. Без него файл бесполезен."""
+    return model_path[: -len(".zip")] + ".meta.json"
+
+
+def read_meta(model_path: str) -> Optional[Dict[str, Any]]:
+    """Паспорт, если модель обучена нынешним движком; иначе None (её надо переобучить)."""
+    try:
+        with open(meta_path(model_path), encoding="utf-8") as f:
+            meta = json.load(f)
+    except (OSError, ValueError):
+        return None
+    same = meta.get("feature_version") == FEATURE_VERSION
+    return meta if same and meta.get("features") == FEATURE_NAMES else None
+
+
+def is_ready(model_path: str) -> bool:
+    return os.path.exists(model_path) and read_meta(model_path) is not None
+
+
+def _backups(path: str) -> List[str]:
+    return sorted(glob(path.replace(".zip", "_????????_??????.zip")))
+
+
+def latest_backup(path: str) -> str:
+    """Прежняя версия именно этой модели, которую ещё можно использовать; '' — нет."""
+    return next((b for b in reversed(_backups(path)) if is_ready(b)), "")
+
+
+def backup_model(path: str, keep: int = 2) -> str:
+    """Копия модели с паспортом перед заменой; хранятся последние `keep`."""
+    if not os.path.exists(path):
         return ""
-    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    backup = zip_path.replace(".zip", f"_{ts}.zip")
-    shutil.copy2(zip_path, backup)
-    logger.info(f"Резервная копия модели → {backup}")
-
-    # Удаляем старые бэкапы, оставляем только последние `keep`
-    pattern = zip_path.replace(".zip", "_????????_??????.zip")
-    old_backups = sorted(glob(pattern))[:-keep]
-    for old in old_backups:
-        try:
-            os.remove(old)
-            logger.info(f"Старый бэкап удалён: {old}")
-        except OSError:
-            pass
-
-    return backup
+    copy = path.replace(".zip", f"_{datetime.now():%Y%m%d_%H%M%S}.zip")
+    shutil.copy2(path, copy)
+    if os.path.exists(meta_path(path)):
+        shutil.copy2(meta_path(path), meta_path(copy))
+    for old in _backups(path)[:-keep]:
+        for f in (old, meta_path(old)):
+            if os.path.exists(f):
+                os.remove(f)
+    return copy
 
 
-def _save_norm_stats(model_path: str, stats: Dict[str, Any]) -> None:
+def restore_backup(path: str) -> bool:
+    """Меняет модель местами с прежней: повторный откат вернёт всё обратно."""
+    target = latest_backup(path)
+    if not target:
+        return False
+    # Сначала убираем прежнюю в сторону: копия текущей может получить то же имя (секунды).
+    held = [(f, f + ".restore") for f in (target, meta_path(target))]
+    for src, dst in held:
+        os.replace(src, dst)
+    backup_model(path)
+    os.replace(held[1][1], meta_path(path))
+    os.replace(held[0][1], path)
+    return True
+
+
+def save_model(model: Ensemble, path: str, meta: Dict[str, Any]) -> None:
+    """Паспорт и модель: сначала во временные файлы, чтобы бот не прочёл половину."""
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    tmp = path[: -len(".zip")] + "_saving"
+    model.save(tmp + ".zip")
+    with open(tmp + ".json", "w", encoding="utf-8") as f:
+        json.dump(meta, f, ensure_ascii=False, indent=2)
+    os.replace(tmp + ".json", meta_path(path))
+    os.replace(tmp + ".zip", path)
+
+
+# ── Данные ────────────────────────────────────────────────────────────────────
+
+
+def add_context(
+    df: pd.DataFrame, btc: Optional[pd.DataFrame], funding: Optional[pd.DataFrame]
+) -> pd.DataFrame:
+    """Свечи монеты + цена BTC на то же время + funding: известная ставка и выплата."""
+    out = df.sort_values("timestamp").drop_duplicates("timestamp")
+    out = out.reset_index(drop=True)
+    if btc is not None:
+        price = btc.drop_duplicates("timestamp").set_index("timestamp")["close"]
+        out["btc_close"] = out["timestamp"].map(price).ffill()
+    if funding is not None and len(funding):
+        f = funding.sort_values("timestamp")
+        ts, rate = f["timestamp"].to_numpy(np.int64), f["rate"].to_numpy(float)
+        # Ставка известна с момента выплаты; выплата ложится на свечу, где она случилась.
+        step = int(out["timestamp"].diff().median())
+        known = np.searchsorted(ts, out["timestamp"].to_numpy(np.int64) + step) - 1
+        out["funding_rate"] = np.where(known >= 0, rate[np.clip(known, 0, None)], 0.0)
+        paid = np.diff(known, prepend=known[0]) > 0
+        out["funding_pay"] = np.where(paid, out["funding_rate"], 0.0)
+    return out
+
+
+async def load_profile_coins(profile: str, top_n: int, months: float) -> List[Coin]:
+    """Монеты, которыми торгует профиль, на его таймфрейме: основа обучения и подбора."""
+    from bitbot.market.data_quality import timeframe_seconds
+    from bitbot.market.market_scanner import profile_market
+
+    tf = os.getenv("BT_TIMEFRAME", "15m")
+    most = min(_MAX_CANDLES, _MAX_TOTAL // max(top_n, 1))
+    months = min(months, most * (timeframe_seconds(tf) or 900) / 86_400 / 30)
+    need = int(os.getenv("TRAIN_MIN_CANDLES", "2880"))
+    coins: List[Coin] = []
+    async with profile_market(profile, top_n) as (loader, symbols):
+        btc = await loader.get_paginated_history("BTC/USDT", tf, months=months)
+        for sym in symbols:
+            if len(coins) >= top_n:
+                break
+            try:
+                df = await loader.get_paginated_history(sym, tf, months=months)
+                if df is None or len(df) < need:
+                    logger.info("Пропускаем %s: мало истории", sym)
+                    continue
+                df = df.tail(most)  # кэш мог накопить больше
+                paid = (
+                    await loader.get_funding_history(sym, int(df["timestamp"].min()))
+                    if market_type() != "spot"
+                    else None
+                )
+                coins.append(make_coin(sym, add_context(df, btc, paid)))
+            except Exception as exc:
+                logger.warning("Пропускаем %s: %s", sym, exc)
+                continue
+            logger.info("Загружено %s: %d свечей", sym, len(coins[-1]))
+    return coins
+
+
+# ── Обучение ──────────────────────────────────────────────────────────────────
+
+
+def time_folds(coins: List[Coin], folds: int = FOLDS) -> List[Tuple[int, int, int]]:
+    """Границы (конец учёбы, начало проверки, конец проверки) — общие даты для всех монет.
+
+    Даты общие, потому что монеты ходят вместе: иначе модель училась бы на одной монете в
+    те же дни, на которых её проверяют на другой.
     """
-    Сохраняет статистику нормализации среды в JSON-файл.
-
-    Файл сохраняется рядом с моделью: sac_model_norm_stats.json.
-
-    :param model_path: Путь к файлу модели (.zip).
-    :param stats: Словарь {column: [mean, std]}.
-    """
-    norm_path = model_path.replace(".zip", "_norm_stats.json")
-    with open(norm_path, "w", encoding="utf-8") as f:
-        json.dump(stats, f, indent=2, ensure_ascii=False)
-    logger.info(f"Норм-статистика сохранена → {norm_path}")
-
-
-def _load_norm_stats(model_path: str) -> Dict[str, Any]:
-    """
-    Загружает статистику нормализации из JSON-файла рядом с моделью.
-
-    :param model_path: Путь к файлу модели (.zip).
-    :return: Словарь {column: [mean, std]} или пустой словарь если файл не найден.
-    """
-    norm_path = model_path.replace(".zip", "_norm_stats.json")
-    if not os.path.exists(norm_path):
-        logger.warning("norm_stats не найден: %s — нормализация пропущена", norm_path)
-        return {}
-    with open(norm_path, encoding="utf-8") as f:
-        return json.load(f)
-
-
-def _compute_norm_stats(df: pd.DataFrame) -> Dict[str, Any]:
-    """
-    Вычисляет среднее и стандартное отклонение для числовых колонок.
-
-    :param df: DataFrame с данными обучающей выборки.
-    :return: Словарь {column: [mean, std]} для всех числовых колонок.
-    """
-    stats: Dict[str, Any] = {}
-    for col in df.select_dtypes(include=[np.number]).columns:
-        mu = float(df[col].mean())
-        sd = float(df[col].std())
-        if sd > 0:
-            stats[col] = [mu, sd]
-    return stats
-
-
-def _evaluate_model(
-    model: Any,
-    test_df: pd.DataFrame,
-    initial_balance: float = 10000.0,
-) -> Dict[str, float]:
-    """
-    Прогоняет обученную модель на тестовой выборке (детерминированный инференс).
-
-    :param model: Обученная SAC-модель.
-    :param test_df: Тестовый DataFrame (out-of-sample).
-    :param initial_balance: Начальный баланс.
-    :return: {"sac_pct": float, "bh_pct": float, "commission": float}
-    """
-    from bitbot.ml.rl_env import TradingEnv
-
-    env = TradingEnv(test_df, initial_balance=initial_balance)
-    obs, _ = env.reset()
-    done = False
-    while not done:
-        action, _ = model.predict(obs, deterministic=True)
-        obs, _, done, _, _ = env.step(action)
-
-    pnl_pct = (env.current_value / initial_balance - 1.0) * 100.0
-    bh_final = initial_balance * (
-        float(test_df.iloc[-1]["close"]) / float(test_df.iloc[0]["close"])
-    )
-    bh_pct = (bh_final / initial_balance - 1.0) * 100.0
-    logger.info(
-        "ТЕСТОВАЯ ВЫБОРКА (%d свечей) — "
-        "SAC: $%.2f (%+.1f%%) | "
-        "Buy&Hold: $%.2f (%+.1f%%) | "
-        "Комиссии: $%.2f",
-        len(test_df),
-        env.current_value,
-        pnl_pct,
-        bh_final,
-        bh_pct,
-        env.total_commission,
-    )
-    return {
-        "sac_pct": round(pnl_pct, 2),
-        "bh_pct": round(bh_pct, 2),
-        "commission": round(float(env.total_commission), 2),
-    }
-
-
-def _finetune_on_experiences(model: Any, norm_stats: Dict[str, Any]) -> None:
-    """
-    Дообучает модель на реальных сделках из data/experiences_{profile}.jsonl.
-
-    Загружает накопленные опыты, конвертирует в obs-векторы,
-    добавляет в replay buffer модели и запускает gradient steps.
-    Пропускается если файл пуст или содержит < 50 записей.
-    """
-    from bitbot.ml.experience_buffer import filter_by_market_type as _filter_mtype
-    from bitbot.ml.experience_buffer import load_ai_only as _load_exp
-
-    _profile = os.getenv("SAC_PROFILE", "")
-    exp_path = (
-        "data/experiences_altcoin.jsonl"
-        if _profile == "altcoin"
-        else "data/experiences.jsonl"
-    )
-    records = _load_exp(path=exp_path)
-    _market_type = os.getenv("MARKET_TYPE", "linear")
-    _before = len(records)
-    records = _filter_mtype(records, _market_type)
-    if _before != len(records):
-        logger.info(
-            "Experiences: %d → %d после фильтра market_type=%s (исключены сделки "
-            "с другим типом рынка)",
-            _before,
-            len(records),
-            _market_type,
-        )
-    if len(records) < 50:
-        logger.info(
-            "AI experiences: %d записей — пропускаем fine-tune (нужно ≥ 50)",
-            len(records),
-        )
-        return
-
-    logger.info(
-        "Fine-tune на %d AI-сделках из experiences.jsonl (local исключены)",
-        len(records),
-    )
-
-    # Преобразуем каждую запись в obs-вектор (21 признак, порядок как в TradingEnv)
-    # Колонки для нормализации — только первые 11 (OHLCV + индикаторы)
-    _market_cols = [
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-        "rsi",
-        "macd",
-        "macd_signal",
-        "bb_upper",
-        "bb_middle",
-        "bb_lower",
+    first = min(int(c.ts[0]) for c in coins)
+    last = max(int(c.ts[-1]) for c in coins) + 1
+    step = int(np.median(np.diff(coins[0].ts)))
+    start = first + int((last - first) * MIN_TRAIN)
+    size = (last - start) // folds
+    if size <= 200 * step or start - first <= 2 * EMBARGO * step:
+        raise ValueError("Не хватает истории, чтобы отделить проверочный период")
+    return [
+        (start + k * size - EMBARGO * step, start + k * size, start + (k + 1) * size)
+        for k in range(folds)
     ]
 
-    def _to_obs(rec: Dict[str, Any], use_exit: bool = False) -> np.ndarray:
-        ind = rec.get("indicators", {})
-        entry_price = rec.get("price", rec.get("entry_price", 0.0))
-        exit_price = rec.get("exit_price", entry_price)
-        price = exit_price if use_exit else entry_price
-        pnl = rec.get("pnl_pct", 0.0)
-        p = price if price > 0 else 1.0
-        # Формат совпадает с TradingEnv._get_observation (OBS_DIM=22)
-        raw = [
-            0.0,  # [0] open_rel — нет данных из experience, ≈0
-            0.0,  # [1] high_rel
-            0.0,  # [2] low_rel
-            0.0 if use_exit else float(rec.get("action") == "buy"),  # [3] in_position
-            rec.get("volume_ratio", 1.0) / 15.0,  # [4] vol_norm
-            ind.get("rsi", 50.0) / 100.0,  # [5] rsi_norm
-            ind.get("macd", 0.0) / p,  # [6] macd_norm
-            ind.get("macd_signal", 0.0) / p,  # [7] macd_sig_norm
-            ind.get("bb_upper", p * 1.02) / p - 1.0,  # [8] bb_upper_rel
-            ind.get("bb_middle", p) / p - 1.0,  # [9] bb_mid_rel
-            ind.get("bb_lower", p * 0.98) / p - 1.0,  # [10] bb_lower_rel
-            1.0,  # [11] balance_norm
-            pnl if use_exit else 0.0,  # [12] pos_value_norm прокси
-            pnl,  # [13] val_norm прокси
-            ind.get("funding_rate", 0.0) * 1000.0,  # [14]
-            ind.get("ob_imbalance", 0.0),  # [15]
-            min(max(ind.get("pcr", 1.0) / 3.0, 0.0), 1.0),  # [16]
-            ind.get("fear_greed", 50.0) / 100.0,  # [17]
-            min(max(ind.get("iv_skew", 0.0) / 20.0, -1.0), 1.0),  # [18]
-            min(max(ind.get("basis_pct", 0.0) / 5.0, -1.0), 1.0),  # [19]
-            ind.get("google_trends", 50.0) / 100.0,  # [20]
-            ind.get("atr", p * 0.01) / p,  # [21] atr_norm
-        ]
-        obs = np.array(raw, dtype=np.float32)
-        # Нормализация только для первых 11 элементов (OHLCV + индикаторы)
-        for i, col in enumerate(_market_cols):
-            if col in norm_stats:
-                mu, sd = norm_stats[col]
-                obs[i] = (obs[i] - mu) / (sd + 1e-8)
-        return obs
 
-    added = 0
-    skipped = 0
-    for rec in records:
-        try:
-            obs = _to_obs(rec, use_exit=False)
-            next_obs = _to_obs(rec, use_exit=True)
-            action_val = np.array(
-                [1.0 if rec["action"] == "buy" else -1.0], dtype=np.float32
-            )
-            model.replay_buffer.add(
-                obs=obs.reshape(1, -1),
-                next_obs=next_obs.reshape(1, -1),
-                action=action_val.reshape(1, -1),
-                reward=np.array([rec.get("pnl_pct", 0.0)], dtype=np.float32),
-                done=np.array([False]),
-                infos=[{}],
-            )
-            added += 1
-        except Exception as exc:
-            skipped += 1
-            logger.debug("Пропускаем запись опыта: %s", exc)
+def split_unseen(coins: List[Coin]) -> Tuple[List[Coin], List[str]]:
+    """(монеты для учёбы, имена тех, что только для проверки)."""
+    if len(coins) < UNSEEN_EVERY:
+        return coins, []
+    unseen = {c.symbol for c in coins[UNSEEN_EVERY - 1 :: UNSEEN_EVERY]}
+    return [c for c in coins if c.symbol not in unseen], sorted(unseen)
 
-    if skipped:
-        # Раньше пропуск был виден только на уровне debug: если формат записей
-        # не совпал с _to_obs, дообучение молча становилось пустым.
-        logger.warning(
-            "Fine-tune: пропущено %d из %d записей опыта (формат не совпал с "
-            "_to_obs); добавлено %d",
-            skipped,
-            len(records),
-            added,
-        )
 
-    if added < 10 or model.replay_buffer.size() < model.batch_size:
-        logger.info("Fine-tune: недостаточно данных в буфере, пропускаем")
-        return
+def fit_stats(coins: List[Coin]) -> Dict[str, Dict[str, float]]:
+    """Нормализация — только по учебным данным."""
+    table = pd.DataFrame(np.vstack([c.features for c in coins]), columns=FEATURE_NAMES)
+    return ds.fit_normalizer(table)
 
-    gradient_steps = min(added * 2, 500)
-    model.train(gradient_steps=gradient_steps, batch_size=model.batch_size)
-    logger.info(
-        "Fine-tune завершён: %d gradient steps на %d опытах", gradient_steps, added
+
+def normalize(features: Any, stats: Dict[str, Dict[str, float]]) -> Any:
+    mean = np.array([stats[n]["mean"] for n in FEATURE_NAMES], np.float32)
+    std = np.array([stats[n]["std"] or 1.0 for n in FEATURE_NAMES], np.float32)
+    return (np.asarray(features, np.float32) - mean) / std
+
+
+def fit_model(
+    coins: List[Coin],
+    market: str,
+    stop: float,
+    timesteps: int,
+    params: Dict[str, Any],
+    seed: int = 0,
+    on_step: Optional[Callable[[int], None]] = None,
+) -> Any:
+    from stable_baselines3 import SAC
+    from stable_baselines3.common.callbacks import BaseCallback
+
+    class Progress(BaseCallback):
+        def _on_step(self) -> bool:
+            if on_step is not None and self.num_timesteps % 1000 == 0:
+                on_step(self.num_timesteps)
+            return True
+
+    kw = {**DEFAULTS, **params}
+    arch = _NET.get(str(kw.pop("net_arch")), _NET["small"])
+    model = SAC(
+        "MlpPolicy",
+        TradingEnv(coins, market, stop),
+        seed=seed,
+        device="cpu",
+        verbose=0,
+        ent_coef="auto_0.05",
+        learning_starts=min(1000, timesteps // 4),
+        buffer_size=min(200_000, max(10_000, timesteps)),
+        train_freq=4,
+        gradient_steps=2,
+        policy_kwargs={"net_arch": arch},
+        **kw,
     )
+    model.learn(total_timesteps=timesteps, callback=Progress())
+    return model
+
+
+def _fit_one(args: Tuple[Any, ...]) -> Net:
+    import torch
+
+    torch.set_num_threads(1)  # сеть мала: второй поток её не ускоряет
+    coins, market, stop, timesteps, params, seed, counter, slot = args
+
+    def on_step(n: int) -> None:
+        if counter is not None:
+            counter[slot] = n
+
+    return from_sb3(fit_model(coins, market, stop, timesteps, params, seed, on_step))
+
+
+def fit_ensemble(
+    coins: List[Coin],
+    market: str,
+    stop: float,
+    timesteps: int,
+    params: Dict[str, Any],
+    seed: int = 0,
+    nets: int = NETS,
+    on_step: Optional[Callable[[int], None]] = None,
+) -> Ensemble:
+    """Несколько сетей с разного начала. В Linux (Docker) учатся одновременно."""
+    tasks = [
+        (coins, market, stop, timesteps, params, seed * 100 + i) for i in range(nets)
+    ]
+    if nets == 1 or not sys.platform.startswith("linux"):
+        done = []
+        for i, task in enumerate(tasks):
+            done.append(_fit_one((*task, None, 0)))
+            if on_step is not None:
+                on_step(timesteps * (i + 1) // nets)
+        return Ensemble(done)
+    # fork: монеты уже в памяти и не копируются каждому процессу
+    ctx = mp.get_context("fork")
+    counter = ctx.Array("l", nets)
+    with ctx.Pool(nets, initializer=_set_counter, initargs=(counter,)) as pool:
+        jobs = pool.map_async(_fit_shared, [(*t, i) for i, t in enumerate(tasks)])
+        while not jobs.ready():
+            jobs.wait(5)
+            if on_step is not None:
+                on_step(int(sum(counter[:])) // nets)
+        return Ensemble(jobs.get())
+
+
+_counter: Any = None
+
+
+def _set_counter(counter: Any) -> None:
+    global _counter
+    _counter = counter
+
+
+def _fit_shared(args: Tuple[Any, ...]) -> Net:
+    *task, slot = args
+    return _fit_one((*task, _counter, slot))
+
+
+def median_pct(curves: List[Any]) -> float:
+    """Результат типичной монеты, %: среднее обманывает — его тянет одна выросшая в 7 раз."""
+    return round(float(np.median([c[-1] / c[0] - 1.0 for c in curves])) * 100, 2)
+
+
+def portfolio_returns(runs: List[Dict[str, Any]], key: str) -> Any:
+    """Доходность по свечам равными долями во все монеты, у которых эта свеча есть."""
+    cols = {
+        r["symbol"]: pd.Series(r[key][1:] / r[key][:-1] - 1.0, index=r["ts"][1:])
+        for r in runs
+    }
+    return pd.DataFrame(cols).sort_index().mean(axis=1).to_numpy()
+
+
+def score(runs: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Отрезок: модель против рынка. Базис — лучший из «держать» и «не торговать»."""
+    model, hold = portfolio_returns(runs, "equity"), portfolio_returns(runs, "hold")
+    base = hold if hold.sum() > 0 else np.zeros_like(hold)
+    return {"model": model, "baseline": base, "equity": np.cumprod(1.0 + model)}
 
 
 def train(
-    df: pd.DataFrame,
-    model_path: str = MODEL_PATH,
-    total_timesteps: int = TOTAL_TIMESTEPS,
-    train_split: float = TRAIN_SPLIT,
-    save_backup: bool = True,
-) -> Optional[str]:
-    """
-    Обучает SAC-агента на исторических данных и сохраняет модель.
+    coins: List[Coin],
+    model_path: str,
+    timesteps: int,
+    stop: float = 0.05,
+    params: Optional[Dict[str, Any]] = None,
+    prev_path: str = "",
+    folds: int = FOLDS,
+    nets: int = NETS,
+) -> Dict[str, Any]:
+    """Обучает, проверяет по отрезкам, сохраняет модель и возвращает итог для приложения."""
+    if not coins:
+        raise ValueError("Нет монет с историей нужной длины")
+    market = market_type()
+    learn_coins, unseen = split_unseen(coins)
+    bounds = time_folds(coins, folds)
+    total, began = timesteps * len(bounds), time.time()
 
-    Алгоритм:
-    1. Разделяет df на train (80%) и test (20%) по времени.
-    2. Создаёт TradingEnv на train-части, оборачивает в Monitor.
-    3. Инициализирует SAC из stable-baselines3.
-    4. Запускает model.learn(total_timesteps).
-    5. Оценивает модель на test-части (out-of-sample).
-    6. Сохраняет модель и norm_stats (на основе train-данных).
+    def report(done: int, fold: int) -> None:
+        left = (time.time() - began) / max(done, 1) * (total - done) / 60
+        info = {
+            "pct": round(done / total * 100, 1),
+            "step": done,
+            "total": total,
+            "fold": fold,
+            "folds": len(bounds),
+            "eta_min": int(left),
+        }
+        print(f"TRAIN_PROGRESS:{json.dumps(info)}", flush=True)
 
-    :param df: DataFrame с OHLCV и индикаторами (полный датасет).
-    :param model_path: Путь для сохранения модели.
-    :param total_timesteps: Количество шагов обучения.
-    :param train_split: Доля данных для обучения (0.8 = 80%).
-    :param save_backup: Создавать ли резервную копию старой модели.
-    :return: Путь к сохранённой модели или None при ошибке.
-    :raises ImportError: Если stable-baselines3 не установлен.
-    """
-    _min_candles = int(os.getenv("TRAIN_MIN_CANDLES", "2880"))
-    if len(df) < _min_candles:
-        raise ValueError(
-            f"DataFrame too short: {len(df)} candles < {_min_candles} minimum"
+    scores, rows, all_runs = [], [], []
+    model: Optional[Ensemble] = None
+    stats: Dict[str, Dict[str, float]] = {}
+    tests: List[Coin] = []
+    for k, (train_end, t0, t1) in enumerate(bounds):
+        part = [c.between(0, train_end) for c in learn_coins]
+        part = [c for c in part if len(c) > 2 * DECIDE_EVERY]
+        tests = [
+            c for c in (c.between(t0, t1) for c in coins) if len(c) > 2 * DECIDE_EVERY
+        ]
+        if not part or not tests:
+            raise ValueError("Не хватает истории, чтобы отделить проверочный период")
+        stats = fit_stats(part)
+        part = [c.with_features(normalize(c.features, stats)) for c in part]
+        model = fit_ensemble(
+            part,
+            market,
+            stop,
+            timesteps,
+            params or {},
+            seed=k,
+            nets=nets,
+            on_step=lambda n, k=k: report(k * timesteps + n, k + 1),  # type: ignore[misc]
         )
+        ready = [c.with_features(normalize(c.features, stats)) for c in tests]
+        runs = run_policy(model, ready, market, stop)
+        s = score(runs)
+        scores.append(s)
+        all_runs.append(runs)
+        rows.append(
+            {
+                "from": int(t0),
+                "to": int(t1),
+                "sac_pct": median_pct([r["equity"] for r in runs]),
+                "bh_pct": median_pct([r["hold"] for r in runs]),
+                "win": bool(s["model"].sum() > s["baseline"].sum()),
+            }
+        )
+        logger.info("Отрезок %d/%d: %s", k + 1, len(bounds), rows[-1])
+        report((k + 1) * timesteps, k + 1)
 
+    verdict = ev.promotion_verdict(scores)
+    flat = [r for runs in all_runs for r in runs]
+
+    def chained(symbol: str, key: str) -> Any:
+        parts = [r[key][-1] / r[key][0] for r in flat if r["symbol"] == symbol]
+        return np.array([1.0, float(np.prod(parts))])
+
+    names = sorted({r["symbol"] for r in flat})
+    result: Dict[str, Any] = {
+        "sac_pct": median_pct([chained(n, "equity") for n in names]),
+        "bh_pct": median_pct([chained(n, "hold") for n in names]),
+        "coins": len(names),
+        "coins_profit": sum(bool(chained(n, "equity")[-1] > 1.0) for n in names),
+        "folds": rows,
+        "folds_won": sum(r["win"] for r in rows),
+        "passed": bool(verdict["passed"]),
+        "reasons": verdict["failed"],
+        "in_market": round(float(np.mean([r["in_market"] for r in flat])), 3),
+        "trades": int(sum(r["trades"] for r in flat)),
+        "stops": int(sum(r["stops"] for r in flat)),
+    }
+    if unseen:
+        result["unseen_pct"] = median_pct([chained(n, "equity") for n in unseen])
+    prev = previous_score(prev_path or model_path, tests, market, stop)
+    if prev is not None:
+        result["prev_pct"], result["cmp_pct"] = prev, rows[-1]["sac_pct"]
+    result["backup"] = backup_model(model_path)
+    meta = {
+        "feature_version": FEATURE_VERSION,
+        "features": FEATURE_NAMES,
+        "stats": stats,
+        "market": market,
+        "stop": stop,
+        "coins": [c.symbol for c in learn_coins],
+        "timesteps": timesteps,
+        "result": result,
+    }
+    assert model is not None
+    save_model(model, model_path, meta)
+    return {**result, "model": model_path}
+
+
+def previous_score(
+    path: str, tests: List[Coin], market: str, stop: float
+) -> Optional[float]:
+    """Прежняя модель на последнем отрезке — тех же монетах и днях; None — её нет."""
+    meta = read_meta(path)
+    if meta is None or not os.path.exists(path):
+        return None
     try:
-        from stable_baselines3 import SAC
-        from stable_baselines3.common.monitor import Monitor
-    except ImportError as e:
-        logger.error(f"stable-baselines3 не установлен: {e}")
-        raise
-
-    from bitbot.ml.rl_env import TradingEnv
-
-    os.makedirs(os.path.dirname(model_path), exist_ok=True)
-
-    # Разделение train/test — строго по времени, без перемешивания
-    split_idx = int(len(df) * train_split)
-    train_df = df.iloc[:split_idx].reset_index(drop=True)
-    test_df = df.iloc[split_idx:].reset_index(drop=True)
-    logger.info(
-        "Данных всего: %d свечей | Train: %d (%.0f%%) | Test: %d (%.0f%%)",
-        len(df),
-        len(train_df),
-        train_split * 100,
-        len(test_df),
-        (1 - train_split) * 100,
-    )
-    logger.info("Обучение SAC: %d шагов", total_timesteps)
-
-    # Загружаем лучшие гиперпараметры Optuna, если файл существует
-    _profile = os.getenv("SAC_PROFILE", "")
-    hp_path = (
-        "models/best_hyperparams_altcoin.json"
-        if _profile == "altcoin"
-        else "models/best_hyperparams.json"
-    )
-    policy_kwargs: dict = {}
-    sac_kwargs: dict = {"verbose": 1}
-    if os.path.exists(hp_path):
-        with open(hp_path) as _f:
-            best_hp = json.load(_f)
-        arch_map = {"small": [64, 64], "medium": [256, 256], "large": [400, 300]}
-        arch_name = best_hp.pop("net_arch", "medium")
-        policy_kwargs = {"net_arch": arch_map.get(arch_name, [256, 256])}
-        sac_kwargs.update(best_hp)
-        logger.info("Загружены Optuna-гиперпараметры из %s", hp_path)
-
-    try:
-        env = Monitor(TradingEnv(train_df))  # type: ignore[var-annotated]
-        model = SAC(
-            "MlpPolicy",
-            env,
-            policy_kwargs=policy_kwargs or None,
-            **sac_kwargs,
-        )
-        model.learn(
-            total_timesteps=total_timesteps,
-            callback=_ProgressCallback(total_timesteps),  # type: ignore[arg-type]
-        )
-    except Exception as e:
-        logger.error(f"Ошибка обучения SAC: {e}", exc_info=True)
+        old = Ensemble.load(path)
+        ready = [c.with_features(normalize(c.features, meta["stats"])) for c in tests]
+        runs = run_policy(old, ready, market, stop)
+        return median_pct([r["equity"] for r in runs])
+    except Exception as exc:  # прежнюю модель не прочитать — сравнить не с чем
+        logger.warning("Прежняя модель не прочиталась, сравнения не будет: %s", exc)
         return None
 
-    # Оценка на тестовой выборке (out-of-sample)
-    eval_result = _evaluate_model(model, test_df)
 
-    # Дообучение на реальных сделках, накопленных ботом
-    norm_stats = _compute_norm_stats(train_df)
-    _finetune_on_experiences(model, norm_stats)
+def profile_stop(profile: str) -> float:
+    from bitbot.config.runtime.presets import _MARKET_PROFILES
 
-    # Резервная копия перед перезаписью
-    backup_path = ""
-    if save_backup:
-        backup_path = _backup_existing_model(model_path)
-
-    # Сохранение модели (norm_stats уже вычислен выше на train-данных)
-    save_path = model_path.replace(".zip", "")
-    model.save(save_path)
-    logger.info(f"Модель SAC сохранена → {save_path}.zip")
-
-    _save_norm_stats(model_path, norm_stats)
-
-    result = {**eval_result, "backup": backup_path, "model": model_path}
-    print(f"TRAIN_RESULT:{json.dumps(result)}", file=sys.stdout, flush=True)
-
-    return model_path
+    return float(str(_MARKET_PROFILES.get(profile, {}).get("sl_percent", 0.05)))
 
 
-def train_walk_forward(
-    df: pd.DataFrame,
-    model_path: str = MODEL_PATH,
-    train_months: int = _WF_TRAIN_MONTHS,
-    step_months: int = _WF_STEP_MONTHS,
-    total_timesteps: int = 100_000,
-) -> str | None:
-    """
-    Walk-forward retraining: скользящее окно train→validate.
+def load_params(profile: str) -> Dict[str, Any]:
+    try:
+        with open(hyperparams_path(profile), encoding="utf-8") as f:
+            found = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in found.items() if k in DEFAULTS}
 
-    Обучает SAC на окне train_months, оценивает на следующем step_months,
-    сдвигает окно, повторяет. Последняя итерация сохраняет финальную модель.
 
-    :param df: Полный датафрейм OHLCV.
-    :param model_path: Куда сохранить итоговую модель.
-    :param train_months: Размер тренировочного окна (в месяцах).
-    :param step_months: Шаг сдвига окна (в месяцах).
-    :param total_timesteps: Шагов обучения за итерацию.
-    :return: Путь к финальной модели или None при ошибке.
-    """
-    _min_candles = int(os.getenv("TRAIN_MIN_CANDLES", "2880"))
-    if len(df) < _min_candles:
-        raise ValueError(
-            f"DataFrame too short: {len(df)} candles < {_min_candles} minimum"
-        )
-
-    train_size = train_months * _CANDLES_PER_MONTH
-    step_size = step_months * _CANDLES_PER_MONTH
-    n = len(df)
-
-    if n < train_size + step_size:
-        logger.error(
-            "Недостаточно данных для walk-forward: %d свечей, нужно %d",
-            n,
-            train_size + step_size,
-        )
-        return None
-
-    starts = list(range(0, n - train_size - step_size + 1, step_size))
-    logger.info(
-        "Walk-forward: %d итераций, окно=%d, шаг=%d свечей",
-        len(starts),
-        train_size,
-        step_size,
+def main() -> int:
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)-8s %(name)s — %(message)s"
     )
-
-    last_saved = None
-    for i, start in enumerate(starts, 1):
-        train_df = df.iloc[start : start + train_size].reset_index(drop=True)
-        val_df = df.iloc[
-            start + train_size : start + train_size + step_size
-        ].reset_index(drop=True)
-
-        logger.info(
-            "WF [%d/%d] train=[%d:%d] val=[%d:%d]",
-            i,
-            len(starts),
-            start,
-            start + train_size,
-            start + train_size,
-            start + train_size + step_size,
+    profile = os.getenv("SAC_PROFILE", "")
+    print('TRAIN_PROGRESS:{"pct": 0}', flush=True)
+    coins = asyncio.run(
+        load_profile_coins(
+            profile,
+            int(os.getenv("TRAIN_TOP_N", "20")),
+            float(os.getenv("BT_MONTHS", str(MONTHS))),
         )
-
-        norm_stats = _compute_norm_stats(train_df)
-        try:
-            from stable_baselines3 import SAC  # noqa: I001
-            from stable_baselines3.common.monitor import Monitor
-
-            from bitbot.ml.rl_env import TradingEnv
-
-            env = Monitor(TradingEnv(train_df))  # type: ignore[var-annotated]
-            model = SAC("MlpPolicy", env, verbose=0)
-            model.learn(total_timesteps=total_timesteps)
-        except Exception as exc:
-            logger.error("WF [%d/%d] ошибка обучения: %s", i, len(starts), exc)
-            continue
-
-        wf_eval = _evaluate_model(model, val_df)
-
-        # Финальная итерация — сохраняем как основную модель
-        if i == len(starts):
-            save_path = model_path.replace(".zip", "")
-            model.save(save_path)
-            _save_norm_stats(model_path, norm_stats)
-            last_saved = model_path
-            logger.info("Walk-forward завершён → %s.zip", save_path)
-            backup_wf = _backup_existing_model(model_path)
-            result_wf = {**wf_eval, "backup": backup_wf, "model": model_path}
-            print(f"TRAIN_RESULT:{json.dumps(result_wf)}", file=sys.stdout, flush=True)
-
-    return last_saved
+    )
+    if not coins:
+        logger.error("Данные не загружены — прерываем")
+        return 1
+    result = train(
+        coins,
+        os.getenv("SAC_MODEL_PATH", "models/sac_model.zip"),
+        int(os.getenv("TOTAL_TIMESTEPS", "50000")),
+        stop=profile_stop(profile),
+        params=load_params(profile),
+        prev_path=os.getenv("SAC_PREV_MODEL_PATH", ""),
+    )
+    print(f"TRAIN_RESULT:{json.dumps(result)}", flush=True)
+    return 0
 
 
 if __name__ == "__main__":
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)-8s %(name)s — %(message)s",
-    )
-
-    from bitbot.market.data_loader import DataLoader
-
-    async def _run() -> None:
-        from bitbot.adapters.exchange.bybit import BybitAPI
-        from bitbot.market.market_scanner import MarketScanner
-
-        months = int(os.getenv("BT_MONTHS", "6"))
-        timeframe = os.getenv("BT_TIMEFRAME", "15m")
-        top_n = int(os.getenv("TRAIN_TOP_N", "20"))
-
-        api = BybitAPI()
-        await api.initialize(
-            api_key=os.getenv("BYBIT_API_KEY", ""),
-            api_secret=os.getenv("BYBIT_API_SECRET", ""),
-        )
-        loader = DataLoader()
-        await loader.initialize(
-            api_key=os.getenv("BYBIT_API_KEY", ""),
-            api_secret=os.getenv("BYBIT_API_SECRET", ""),
-        )
-        scanner = MarketScanner(api, loader)
-        symbols = await scanner.get_top_symbols(top_n)
-        await api.close()
-
-        frames = []
-        for sym in symbols:
-            try:
-                df_sym = await loader.get_paginated_history(
-                    sym, timeframe, months=months
-                )
-                if df_sym is None or df_sym.empty:
-                    continue
-                # Считаем индикаторы (RSI, MACD, BB, ATR) на сырых ценах.
-                # TradingEnv нормализует всё относительно текущего close сам.
-                from bitbot.market.indicators import add_indicators
-
-                df_sym = add_indicators(df_sym)
-                frames.append(df_sym)
-                logger.info("Загружено %s: %d свечей", sym, len(df_sym))
-            except Exception as exc:
-                logger.warning("Пропускаем %s: %s", sym, exc)
-
-        await loader.close()
-
-        if not frames:
-            logger.error("Данные не загружены — прерываем")
-            sys.exit(1)
-
-        combined = pd.concat(frames, ignore_index=True)
-        logger.info(
-            "Объединённый датасет: %d свечей из %d символов",
-            len(combined),
-            len(frames),
-        )
-        train(combined)
-
-    import asyncio
-
-    asyncio.run(_run())
+    sys.exit(main())

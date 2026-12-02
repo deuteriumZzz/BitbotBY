@@ -13,6 +13,9 @@ from bitbot.config.settings import Config
 logger = logging.getLogger(__name__)
 
 
+_CONFIG = object()  # «значение из Config» как умолчание hot()
+
+
 class RuntimeBase:
     def __init__(self, redis_client: Any) -> None:
         self._r = redis_client  # RedisClient instance
@@ -36,11 +39,11 @@ class RuntimeBase:
         except Exception as e:
             logger.warning("RuntimeConfig set failed: %s", e)
 
-    def hot(self, key: str) -> Any:
+    def hot(self, key: str, default: Any = _CONFIG) -> Any:
         """Настройка реестра, которая меняется сразу (`bot:hot:KEY`, JSON).
 
         Нет в Redis — прежнее значение из UI (до того как настройка стала
-        «сразу»), иначе Config.
+        «сразу»), иначе `default`, а если он не задан — Config.
         """
         raw: Any = self._get(f"{keys.HOT_PREFIX}{key}")
         if raw is None:
@@ -57,7 +60,7 @@ class RuntimeBase:
                 value = None
             if value is not None:
                 return value
-        return getattr(Config, key, None)
+        return getattr(Config, key, None) if default is _CONFIG else default
 
     def set_hot(self, key: str, value: Any) -> bool:
         self._set(f"{keys.HOT_PREFIX}{key}", json.dumps(value))

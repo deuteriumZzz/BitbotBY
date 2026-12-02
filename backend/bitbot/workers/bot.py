@@ -11,7 +11,7 @@ import logging
 import os
 import time
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import ccxt
 import pandas as pd
@@ -32,6 +32,7 @@ from bitbot.adapters.telegram.notifier import (
 from bitbot.ai.analyzer import AIAnalyzer
 from bitbot.config import ai_providers, keys, login_link
 from bitbot.config.constants import REDIS_TTL_MARKET_DATA, SILENT_DEATH_ALERT_COOLDOWN
+from bitbot.config.flags import SWITCHES
 from bitbot.config.registry import apply_overrides as apply_config_overrides
 from bitbot.config.registry import effective_config
 from bitbot.config.runtime import RuntimeConfig, set_active_market_type
@@ -63,6 +64,7 @@ from bitbot.ml.online_learner import OnlineLearner
 from bitbot.research.replay import build_replay_input
 from bitbot.risk.manager import RiskManager
 from bitbot.risk.portfolio_optimizer import PortfolioOptimizer
+from bitbot.risk.stress import margin as position_margin
 from bitbot.signals.combiner import SignalCombiner
 from bitbot.storage.bot_bus import CommandConsumer, emit
 from bitbot.storage.decision_ledger import DecisionLedger
@@ -75,6 +77,17 @@ from bitbot.workers.steps import CYCLE
 from bitbot.workers.steps.context import CycleContext
 
 _SECONDS_PER_HOUR: int = 3_600
+# Что написать владельцу при запуске (RuntimeConfig.hold_on_start).
+_PRESS = (
+    "Новых сделок не будет, пока не нажмёте «Запустить» в приложении. "
+    "Открытые сделки бот уже ведёт."
+)
+START_NOTE = {
+    "launch": f"⏸ {_PRESS}",
+    "crash": f"⚠️ Был сбой, бот поднялся сам. {_PRESS}",
+    "crashes": f"⚠️ Больше трёх сбоев за час. {_PRESS}",
+    "resumed": "⚠️ Был сбой, бот поднялся сам и торгует дальше.",
+}
 
 _REGIME_RU = {
     "trending_up": "рост",
@@ -135,7 +148,7 @@ class TradingBot:
         if override is not None:
             Config.PAPER_TRADING = override
         self.api = BybitAPI(runtime_config=self._runtime_config)
-        self.data_loader = DataLoader()
+        self.data_loader = DataLoader(runtime_config=self._runtime_config)
         self.portfolio_manager = PortfolioManager(
             Config.INITIAL_BALANCE, redis_client=self.redis
         )
@@ -155,17 +168,17 @@ class TradingBot:
         self._entries_blocked = ""
         self.ai = AIAnalyzer(runtime_config=self._runtime_config)
         # Прогнозист (Chronos или TimesFM) выбирается в настройках на ходу — см. SignalCombiner.
-        self.combiner = SignalCombiner(
-            self.ai, rc=self._runtime_config
-        )
-        if getattr(self.combiner.sac, "needs_candles", False):
-            # v2 подаёт модели текущую позицию (а не 0, как v1)
-            self.combiner.sac.position_provider = self._sac_position
+        self.combiner = SignalCombiner(self.ai, rc=self._runtime_config)
         self.rag: Any = None  # индекс по Ledger (AI_RAG_CONTEXT)
         self.ai._rag_provider = lambda symbols: ops_tasks.rag_context(self, symbols)
         # Провайдеры, чьи прогнозы не лучше монетки (табло честности, AI_TRUST_SCOREBOARD).
         self.ai_untrusted: List[str] = []
+        self.stop_reason = "signal"  # кто остановил бота — для разбора «Что с ботом»
         self.ai._untrusted = lambda: self.ai_untrusted
+        # SAC против AI: счёт на одних и тех же вопросах (обновляет ai_scoreboard_loop).
+        self.sac_duel: Dict[str, Any] = {}
+        self.ai._sac_view = self._sac_answer
+        self.combiner.sac_votes = self._sac_can_argue
         self.regime_detector = RegimeDetector()
         self._current_regime: str = "unknown"
         self.portfolio_optimizer = PortfolioOptimizer()
@@ -204,6 +217,7 @@ class TradingBot:
         self._trace = DecisionTrace(
             mode=lambda: self._runtime_config.get_mode(),
             store=self._store_cycle_trace,
+            notes=self._why_silent,
         )
         self._bg_tasks: set[asyncio.Task[None]] = set()
         self.telegram = TelegramNotifier(
@@ -211,10 +225,14 @@ class TradingBot:
             Config.TELEGRAM_CHAT_ID,
         )
         self.telegram.gate = self._runtime_config.should_notify
+        self.telegram.muted = lambda: (
+            self._runtime_config.hot("TELEGRAM_NOTIFY", True) is False
+        )
         # /app в Telegram: одноразовая ссылка входа в приложение (локальный запуск).
         self.telegram.login_issuer = lambda: login_link.issue(
             self._runtime_config._r.redis_client
         )
+        self.telegram.people_redis = lambda: self._runtime_config._r.redis_client
         self.ai._telegram = self.telegram
         self.ai._emit = self._publish_event  # статусы AI-провайдеров для приложения
         # Постоянный журнал решений: только запись.
@@ -263,7 +281,9 @@ class TradingBot:
         # Мониторинг и исполнение — отдельные объекты: каждый отвечает за своё
         # (счётчик circuit-breaker, логика размера позиции) и тестируется
         # независимо от всего TradingBot.
-        self._online_learner = OnlineLearner(redis_client=self.redis)
+        self._online_learner = OnlineLearner(
+            redis_client=self.redis, notify=self.telegram.notify
+        )
         self._position_monitor = PositionMonitor(
             api=self.api,
             trade_history=self.trade_history,
@@ -295,6 +315,7 @@ class TradingBot:
             on_position_opened=self._on_position_opened,
             emit=self._publish_event,
         )
+        self._executor.entry_conflict = self._position_monitor.entry_conflict
         self._trusted = TrustedTrader(
             api=self.api,
             executor=self._executor,
@@ -314,6 +335,7 @@ class TradingBot:
             portfolio_optimizer=self.portfolio_optimizer,
             telegram=self.telegram,
             get_current_regime=lambda: self._current_regime,
+            get_trade_share=self._runtime_config.get_risk_per_trade,
         )
         self._market_context = MarketContext()
         self._funding_arb_detector = FundingArbDetector()
@@ -728,8 +750,7 @@ class TradingBot:
         except Exception as exc:
             logger.warning("Paper reconciliation skipped: %s", exc)
             return
-        if not open_trades:
-            return
+        await self._drop_closed_positions({t["id"] for t in open_trades})
 
         by_symbol: Dict[str, list] = {}
         for t in open_trades:
@@ -807,6 +828,48 @@ class TradingBot:
                 restored,
                 orphaned,
             )
+        await self._recount_paper_balance()
+
+    async def _drop_closed_positions(self, open_ids: set) -> None:
+        """Убирает позиции, которые в базе уже закрыты.
+
+        Redis хранит состояние на начало цикла: сделка, закрытая перед перезапуском,
+        возвращалась в список открытых, занимала место и закрывалась второй раз.
+        """
+        async with self._monitored_lock:
+            closed = [
+                s
+                for s, p in self._monitored.items()
+                if p and p.get("trade_id") and p["trade_id"] not in open_ids
+            ]
+            for sym in closed:
+                del self._monitored[sym]
+        if closed:
+            logger.warning(
+                "Paper reconcile: уже закрыты, снимаю с учёта: %s", ", ".join(closed)
+            )
+
+    async def _recount_paper_balance(self) -> None:
+        """Свободный баланс Paper по базе сделок: начальный + итог − залог открытых.
+
+        Накопленный в Redis баланс расходился со сделками при каждом перезапуске:
+        он сохранялся только при закрытии, а залог списывался при открытии.
+        """
+        try:
+            result = await self.trade_history.paper_result()
+        except Exception as exc:
+            logger.warning("Paper balance recount skipped: %s", exc)
+            return
+        held = {s: dict(p) for s, p in self._monitored.items() if p is not None}
+        balance = Config.INITIAL_BALANCE + result - position_margin(held)
+        before = self.portfolio_manager.current_balance
+        if abs(balance - before) >= 0.01:
+            logger.warning(
+                "Paper balance по базе сделок: $%.2f (было $%.2f)", balance, before
+            )
+        self._set_paper_balance(balance)
+        await self.portfolio_manager._save_portfolio_state()
+        self._save_monitored_state()
 
     async def _restore_state(self) -> None:
         state = self.redis.load_trading_state(Config.SYMBOL)
@@ -897,6 +960,31 @@ class TradingBot:
         except Exception as e:
             logger.debug("pending signal not stored: %s", e)
 
+    def _sac_answer(self, symbol: str) -> Tuple[str, Optional[float]]:
+        """Что думает SAC о монете прямо сейчас — в журнал рядом с прогнозом AI."""
+        sac = self.combiner.sac
+        ctx = self.combiner._market_context.get(symbol) or {}
+        funding = float(ctx.get("funding_rate") or 0.0)
+        return sac.model_id, sac.target(symbol, funding)
+
+    def _sac_can_argue(self) -> bool:
+        """Может ли SAC в Hybrid отменять сделки AI и открывать свои: модель допущена и
+        именно она доказала, что предсказывает точнее AI."""
+        sac, duel = self.combiner.sac, self.sac_duel
+        return bool(
+            getattr(sac, "tradable", False)
+            and duel.get("proven")
+            and duel.get("model") == sac.model_id
+        )
+
+    def _why_silent(self) -> Dict[str, str]:
+        out = {}
+        if self._runtime_config.hot("AI_ORCHESTRATOR") is True:
+            out["ai"] = "не спрашивали — оркестратор не нашёл, о чём"
+        if self._runtime_config.get_mode() == "hybrid" and not self._sac_can_argue():
+            out["sac"] = "наблюдает — голоса пока нет"
+        return out
+
     def _mode_readiness(self) -> Dict[str, Any]:
         """Готов ли каждый режим решать: причина (нет модели SAC, не допущена, AI недоступен)."""
         return all_readiness(
@@ -914,10 +1002,22 @@ class TradingBot:
             r.set(keys.LAST_CYCLE, json.dumps(summary, ensure_ascii=False))
             # Готовность режимов — приложению (оно в другом процессе и читает Redis).
             r.set(keys.MODE_READINESS, json.dumps(self._mode_readiness()))
-            r.set(keys.OPS_STATUS, json.dumps(ops_tasks.ops_status(self)))
         except Exception as e:
             logger.debug("last cycle not stored: %s", e)
+        self.publish_ops_status(quiet=True)
         emit(r, "trace.cycle", summary)
+
+    def publish_ops_status(self, quiet: bool = False) -> None:
+        """Карточка «Защита и наблюдение»: каждый цикл и сразу после выключателя."""
+        r = self._bus
+        if r is None:
+            return
+        try:
+            r.set(keys.OPS_STATUS, json.dumps(ops_tasks.ops_status(self)))
+        except Exception as e:
+            logger.debug("ops status not stored: %s", e)
+        if not quiet:
+            emit(r, "config.changed", {"keys": ["OPS"]})
 
     def _publish_signal_stages(self, recs: list, passed: list) -> None:
         """radar.stage «signal» по каждой рекомендации.
@@ -954,6 +1054,7 @@ class TradingBot:
         self, sym: str, info: "Optional[Dict[str, Any]]" = None
     ) -> None:
         self._symbol_cooldown[sym] = time.time()
+        self._save_monitored_state()  # сразу: перезапуск не должен вернуть её открытой
         # info: reason (tp, sl, trail, manual_app, …) и цена выхода.
         emit(self._bus, "position.closed", {"symbol": sym, **(info or {})})
 
@@ -1118,6 +1219,7 @@ class TradingBot:
                 ai_provider=rec.get("ai_provider"),
                 ai_model=rec.get("ai_model"),
                 conf_trail=rec.get("conf_trail"),
+                meta=self._executor.last_meta.get(sym),
             )
 
     def _shadow_risk_gate(
@@ -1213,39 +1315,34 @@ class TradingBot:
         import signal as _signal
 
         logger.info("Restart requested via Telegram — sending SIGTERM in 2s")
+        self.stop_reason = "app"
         await asyncio.sleep(2)
         _os.kill(_os.getpid(), _signal.SIGTERM)
 
     async def _handle_mode_switch(self) -> None:
-        """Вызывается при переключении paper ↔ live через Telegram.
+        """Paper ↔ Live на ходу: всё, что при старте берётся из режима, — заново.
 
-        Очищает _monitored от старых позиций и синхронизирует с биржей
-        чтобы paper-позиции не отображались в live режиме и наоборот.
+        Позиции, баланс, пик баланса, дневной лимит убытка и порог похожести у Paper и
+        Live свои; без этого Live до перезапуска жил с числами виртуального счёта.
         """
         async with self._monitored_lock:
             self._monitored.clear()
         self._peak_balance = 0.0
         self._drawdown_consec = 0
-        logger.info("Mode switch: _monitored cleared, peak balance reset")
-        await self._reconcile_positions()
-
-    def _sac_position(self, symbol: str) -> tuple:
-        """(экспозиция, результат) по символу для наблюдения SAC v2.
-
-        Экспозиция — знаковая доля капитала в позиции на момент входа (notional / баланс при
-        входе), результат — 0: текущая цена здесь недоступна.
-        """
-        pos = self._monitored.get(symbol)
-        if not pos:
-            return 0.0, 0.0
-        base = float(pos.get("balance_at_entry") or 0.0)
-        if base <= 0:
-            return 0.0, 0.0
-        sign = 1.0 if pos.get("side", "buy") == "buy" else -1.0
-        exposure = (
-            sign * float(pos.get("qty") or 0) * float(pos.get("entry") or 0) / base
+        self._executor._peak_balance = 0.0
+        self.corr_filter._max_corr = (
+            Config.MAX_CORRELATION_PAPER
+            if Config.PAPER_TRADING
+            else Config.MAX_CORRELATION
         )
-        return max(-1.0, min(1.0, exposure)), 0.0
+        if Config.PAPER_TRADING:
+            self.portfolio_manager.current_balance = Config.INITIAL_BALANCE
+        await self._restore_state()  # счёт и позиции этого режима
+        balance = await self._get_balance_usdt()
+        self.portfolio_manager.current_balance = balance
+        self.risk_manager.switch_account(balance)
+        logger.info("Mode switch: account state reloaded, balance $%.2f", balance)
+        await self._reconcile_positions()
 
     async def _handle_close_all(self) -> int:
         """Закрывает все открытые позиции по команде из Telegram.
@@ -1609,6 +1706,7 @@ class TradingBot:
         target_n: int = 0,
         refill_kwargs: Optional[dict] = None,
         max_refill_rounds: int = 2,
+        excluded: Iterable[str] = (),
     ) -> Dict[str, pd.DataFrame]:
         """Сканирует рыночные данные, обновляет корреляционный фильтр
         и сохраняет в Redis.
@@ -1623,6 +1721,7 @@ class TradingBot:
                         отвалилась — мало истории, делистинг, ошибка API).
                         Без этого недобор просто оставался недобором.
                         None = без добора (старое поведение).
+        :param excluded: Монеты из списка «Исключить»: добор их не возвращает.
         :param max_refill_rounds: Предохранитель от бесконечного цикла, если
                         на бирже физически нет столько подходящих монет.
         :return: Словарь {символ: DataFrame с OHLCV+индикаторами}.
@@ -1630,7 +1729,7 @@ class TradingBot:
         market_data = await self.scanner.scan_all(
             symbols, self._runtime_config.get_timeframe()
         )
-        tried = set(symbols)
+        tried = set(symbols) | set(excluded)
 
         rounds = 0
         while (
@@ -1860,7 +1959,7 @@ class TradingBot:
                             "reasoning": (
                                 f"{LOCAL_REASONING_PREFIX} «{strat}»: сигнал "
                                 f"{'на покупку' if action == 'buy' else 'на продажу'}"
-                                f" с уверенностью {conf:.2f}, режим рынка — "
+                                f" с уверенностью {conf:.0%}, режим рынка — "
                                 f"{_REGIME_RU.get(sym_regime, sym_regime)}."
                             ),
                             "_regime": sym_regime,
@@ -2035,7 +2134,7 @@ class TradingBot:
                 )
                 await self.telegram.pin_live_msg("cycle_stall")
 
-        if Config.MODE == "local" or self._last_trade_at is None:
+        if self._runtime_config.get_mode() == "local" or self._last_trade_at is None:
             return
         hours_idle = (now - self._last_trade_at) / _SECONDS_PER_HOUR
         if (
@@ -2059,15 +2158,26 @@ class TradingBot:
         При ошибке ждёт 10 сек и продолжает.
         """
         self.is_running = not self._stop_event.is_set()
+        # Первым делом, до любых фоновых задач: они тоже смотрят на паузу.
+        # hold_until_setup — до записи даты первого старта: по ней видно, что бот уже был.
+        held = ""
+        if self._runtime_config.hold_until_setup():
+            logger.info("Первый запуск: бот на паузе — включите его в приложении")
+            self._runtime_config.pulse()
+        else:
+            held = self._runtime_config.hold_on_start()
+            if held:
+                logger.info("Запуск бота: %s", held)
         self._monitor_task = asyncio.create_task(self._monitor_positions())
-        if Config.PAPER_TRADING is not True:
-            self._reconcile_task = asyncio.create_task(self._reconcile_loop())
-        if Config.WS_SHADOW_ENABLED:
-            self._ws_task = asyncio.create_task(ops_tasks.ws_shadow_loop(self))
-        if Config.DB_BACKUP_ENABLED:
-            self._backup_task = asyncio.create_task(ops_tasks.db_backup_loop(self))
-        if Config.AI_RAG_CONTEXT:
-            self._rag_task = asyncio.create_task(ops_tasks.rag_refresh_loop(self))
+        # Всегда: в Paper сверка сама ничего не делает, а Live включают и на ходу.
+        self._reconcile_task = asyncio.create_task(self._reconcile_loop())
+        # Выключатели «Защита и наблюдение»: значения запуска — умолчание, выбор из
+        # приложения главнее и подхватывается на ходу.
+        defaults = {k: getattr(Config, k) is True for k in SWITCHES}
+        ops_tasks.apply_switches(self, defaults)
+        self._switch_task = asyncio.create_task(ops_tasks.switches_loop(self, defaults))
+        self._meta_task = asyncio.create_task(ops_tasks.meta_gate_loop(self))
+        self._coins_task = asyncio.create_task(ops_tasks.coin_classes_loop(self))
         if Config.AI_FORECAST_PROMPT:
             self._scoreboard_task = asyncio.create_task(
                 ops_tasks.ai_scoreboard_loop(self)
@@ -2078,8 +2188,10 @@ class TradingBot:
         )  # отметка в журнале: какие флаги включены с этого запуска
         asyncio.create_task(self._season_check_loop())
         # Команды из приложения (MiniApp / Desktop) — через очередь в Redis.
+        commands = BotCommands(self)
+        commands.release_stale_jobs()
         self._command_task = asyncio.create_task(
-            CommandConsumer(self.redis.redis_client, BotCommands(self).handlers()).run()
+            CommandConsumer(self.redis.redis_client, commands.handlers()).run()
         )
         self._pumpfun_tracker.start()
         cycle = 0
@@ -2092,11 +2204,6 @@ class TradingBot:
             ai_status,
         )
         mode = "paper" if Config.PAPER_TRADING else "live"
-        # До записи даты первого старта: по ней видно, что бот уже запускался.
-        if self._runtime_config.hold_until_setup():
-            logger.info(
-                "Первый запуск: бот на паузе — включите его в приложении после настройки"
-            )
         self._runtime_config.ensure_first_start_date()
         self._runtime_config.ensure_default_market_profile()
         _off = self._runtime_config.ensure_experimental_disabled(experimental_names())
@@ -2118,7 +2225,7 @@ class TradingBot:
             f"Баланс: `${start_balance:,.2f}`\n"
             f"AI: {ai_status} | Символов: {scan_n}\n"
             f"Провайдеры: `{_providers_line}`\n\n"
-            "Управление и настройки — в приложении.",
+            + START_NOTE.get(held, "Управление и настройки — в приложении."),
         )
         await self._check_sac_model()
         await self._check_tune_reminder()
@@ -2142,6 +2249,7 @@ class TradingBot:
             # sync_market_type() может не вызваться вообще, и fetch_positions()/
             # прочие вызовы биржи в этом цикле уйдут со старым defaultType.
             self.api.sync_market_type()
+            self.data_loader.api.sync_market_type()
 
             try:
                 # Шаги цикла — bitbot.workers.steps. None: шаг сам закончил цикл
@@ -2195,7 +2303,14 @@ class TradingBot:
             self._command_task.cancel()
         if self._reconcile_task:
             self._reconcile_task.cancel()
-        for _t in (self._ws_task, self._backup_task, getattr(self, "_rag_task", None)):
+        for _t in (
+            self._ws_task,
+            self._backup_task,
+            getattr(self, "_rag_task", None),
+            getattr(self, "_switch_task", None),
+            getattr(self, "_meta_task", None),
+            getattr(self, "_coins_task", None),
+        ):
             if _t:
                 _t.cancel()
         self.combiner.close()  # воркер TimesFM — отдельный процесс

@@ -92,12 +92,11 @@ def test_redis_failure_does_not_break_risk_manager() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("mode", ["hybrid", "dqn"])
-async def test_sac_modes_do_not_trade_without_model(mode: str) -> None:
+async def test_sac_mode_does_not_trade_without_model() -> None:
     ai = MagicMock()
     ai.analyze = AsyncMock(return_value=[])
     rc = MagicMock()
-    rc.get_mode.return_value = mode
+    rc.get_mode.return_value = "dqn"
     rc.get_signal_confidence.return_value = 0.5
     rc.get_chronos_enabled.return_value = False
     with patch("bitbot.signals.combiner.SACSignal") as sac_cls:
@@ -108,7 +107,7 @@ async def test_sac_modes_do_not_trade_without_model(mode: str) -> None:
             [make_snapshot()], balance=10_000, market_context=ctx
         )
     assert result == []
-    ai.analyze.assert_not_called()  # без SAC AI тоже не тратим впустую
+    ai.analyze.assert_not_called()
 
 
 @pytest.mark.asyncio

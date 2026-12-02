@@ -48,15 +48,15 @@ class BookingMixin(MonitorBase):
         self._ledger_outcome(sym, pos, price, reason, pnl)
 
     async def _funding_effect(self, sym: str, pos: Any, price: float) -> float:
-        """Вклад funding в итог сделки (минус — заплатили). 0, пока `FUNDING_IN_PNL` выключен.
+        """Вклад funding в итог сделки (минус — заплатили).
 
-        paper — оценка по ставке и сроку удержания, live — выплаты с биржи; аномальные значения
+        Выключатель — `FUNDING_IN_PNL`. Paper — ставки, которые биржа действительно списала за
+        срок сделки. Live — выплаты со счёта: знак ещё не сверен с биржей. Аномальные значения
         и недоступность данных дают 0 (закрытие позиции от этого не зависит).
         """
         if not Config.FUNDING_IN_PNL:
             return 0.0
         try:
-            import time as _t  # noqa: PLC0415
 
             from bitbot.execution import funding as fd  # noqa: PLC0415
 
@@ -66,14 +66,18 @@ class BookingMixin(MonitorBase):
             qty, entry = float(pos.get("qty") or 0), float(pos.get("entry") or 0)
             margin = qty * entry / max(float(pos.get("lev") or 1.0), 1.0)
             if Config.PAPER_TRADING:
-                eff = fd.estimate_effect(
-                    pos.get("side", "buy"),
+                paid = await fd.paper_effect(
+                    self._api,
+                    sym,
+                    str(pos.get("side", "buy")),
                     qty,
                     entry,
                     price,
-                    _t.time() - opened,
-                    Config.PAPER_FUNDING_RATE_8H,
+                    opened,
                 )
+                if paid is None:
+                    return 0.0
+                eff = paid
             else:
                 live = await fd.live_effect(self._api, sym, int(opened * 1000))
                 if live is None:

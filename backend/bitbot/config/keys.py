@@ -8,6 +8,7 @@
 # ── Настройки из приложения (RuntimeConfig, реестр настроек) ──────────────
 
 AI_CALLS_PREFIX = "bot:ai_calls:"
+ORCHESTRATOR_PREFIX = "bot:orchestrator:"
 AI_CHAIN = "bot:ai_chain"
 AI_PROVIDER = "bot:ai_provider"
 ALERT_COOLDOWN_PREFIX = "bot:alert:cooldown:"
@@ -26,6 +27,10 @@ DRAWDOWN_CONFIRM_CYCLES = "bot:drawdown_confirm_cycles"
 DRAWDOWN_SCALE_ENABLED = "bot:drawdown_scale_enabled"
 EXCLUDED_SYMBOLS = "bot:excluded_symbols"
 EXPERIMENTAL_STRATEGIES_SEEN = "bot:experimental_strategies_seen"
+# Запуск: ждёт ли бот кнопки и почему, пульс процесса, сбои за час
+HOLD = "bot:hold"
+RUN_PULSE = "bot:run:pulse"
+RUN_CRASHES = "bot:run:crashes"
 FIRST_START_DATE = "bot:first_start_date"
 # Первый запуск: "0" — бот на паузе, ждёт, пока владелец его настроит и включит; "1" — включён.
 SETUP_DONE = "bot:setup_done"
@@ -33,6 +38,8 @@ FORCED_SYMBOLS = "bot:forced_symbols"
 # Настройки реестра «сразу» без своего геттера (RuntimeConfig.hot).
 HOT_PREFIX = "bot:hot:"
 JOB_PREFIX = "bot:job:"
+JOB_RESULTS = "bot:job_results"
+ONLINE_TRADES_PREFIX = "bot:online_trades:"
 LAUNCH_RATE_HISTORY = "bot:launch_rate_history"
 LEVERAGE_DD_THRESHOLD = "bot:leverage_dd_threshold"
 LEVERAGE_MODE = "bot:leverage_mode"
@@ -40,17 +47,13 @@ LEVERAGE_TARGET_RISK = "bot:leverage_target_risk"
 LOCAL_FALLBACK = "bot:local_fallback"
 LOGIN_LINK_PREFIX = "bot:login_link:"
 MARKET_TYPE = "bot:market_type"
-MAX_VOLUME_USDT = "bot:max_volume_usdt"
-MIN_VOLUME_USDT = "bot:min_volume_usdt"
 PAPER_GUARDS_OFF = "bot:paper_guards_off"
 PROVIDER_COOLDOWN_PREFIX = "bot:provider_cooldown:"
 PROVIDER_STATUS_PREFIX = "bot:provider_status:"
 QUIET_HOURS = "bot:quiet_hours"
 RISK_PER_TRADE = "bot:risk_per_trade"
-SAC_BACKUP_PROFILE = "bot:sac_backup_profile"
-SAC_MODEL_BACKUP = "bot:sac_model_backup"
 SAC_PROMPTED = "bot:sac_prompted"
-SCAN_TOP_N = "bot:scan_top_n"
+COIN_PICKS = "bot:coin_picks"  # хэш: профиль → правила отбора монет
 SEASON_SWITCH_MODE = "bot:season_switch_mode"
 SIGNAL_CONFIDENCE_LIVE = "bot:signal_confidence_live"
 SIGNAL_CONFIDENCE_PAPER = "bot:signal_confidence_paper"
@@ -95,6 +98,17 @@ PENDING_SIGNAL_PREFIX = "bot:pending_signal:"
 SEASON_INDEX = "bot:season_index"
 SESSION_PREFIX = "bot:session:"
 WATCHDOG_ALERT = "bot:watchdog_alert"
+
+# ── Люди: приглашения и вход через Telegram (storage/people.py) ───────────
+
+INVITE_PREFIX = "bot:invite:"
+MEMBER_SESSION_PREFIX = "bot:member_session:"
+PERSON_PREFIX = "bot:person:"
+SIGNIN_PREFIX = "bot:signin:"
+SIGNIN_RATE_PREFIX = "bot:signin_rate:"
+STRANGER_PREFIX = "bot:stranger:"
+TG_BOT_NAME = "bot:tg_bot_name"
+TG_PROFILE_PREFIX = "bot:tg_profile:"
 
 # ── Состояние бота для приложения ─────────────────────────────────────────
 

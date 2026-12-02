@@ -57,7 +57,8 @@ class MonitorBase:
         # State for dynamic exits — updated each cycle via update_market_state().
         self._current_signals: Dict[str, Any] = {}
         self._current_market_ctx: Dict[str, Any] = {}
-        self._current_regime: str = "unknown"
+        # Режим каждой монеты; вход смотрит на него же, а не на режим BTC.
+        self._regimes: Dict[str, str] = {}
         # Счётчик подтверждений для regime_flip/funding: {symbol: count}
         # При N=3 подряд — escalate to force_close
         self._exit_confirm_counts: Dict[str, int] = {}
@@ -95,7 +96,7 @@ class MonitorBase:
         self,
         signals: Dict[str, Any],
         market_ctx: Dict[str, Any],
-        regime: str,
+        regimes: Dict[str, str],
     ) -> None:
         """Обновляет рыночное состояние для динамических выходов.
 
@@ -103,7 +104,7 @@ class MonitorBase:
         """
         self._current_signals = signals
         self._current_market_ctx = market_ctx
-        self._current_regime = regime
+        self._regimes = regimes
 
     def _check_dynamic_exit(
         self, sym: str, record: PositionRecord
@@ -124,6 +125,11 @@ class MonitorBase:
 
         side = record.get("side", "buy")
         ctx = self._current_market_ctx.get(sym, {})
+        if record.get("strategy") == "sac":
+            # Режим и funding нейросеть видит сама и сама решает, когда выходить
+            # (steps/sac_manage.py); остаются только аварийные правила и стоп.
+            danger = self._danger(side, ctx)
+            return ("force_close", danger) if danger else (None, "")
         signal = self._current_signals.get(sym, {})
 
         # 1. Разворот сигнала с высокой уверенностью → закрыть сразу
@@ -135,35 +141,75 @@ class MonitorBase:
             if side == "sell" and sig_action == "buy":
                 return "force_close", f"signal_reversal BUY conf={sig_conf:.2f}"
 
-        # 2. Смена режима против позиции → подтянуть SL (цена может отскочить)
-        regime = self._current_regime
-        if side == "buy" and regime == "trending_down":
-            return "tighten_sl", "regime_flip trending_down vs LONG"
-        if side == "sell" and regime == "trending_up":
-            return "tighten_sl", "regime_flip trending_up vs SHORT"
+        # 2–3. Режим монеты или funding развернулся против позиции → подтянуть SL
+        # (цена может отскочить). Именно развернулся: то, что уже было при входе,
+        # сделку не закрывает — иначе она закрывалась через полминуты после открытия.
+        known = record.setdefault("against_at_entry", {})
+        for kind, why in self._turned_against(sym, side, ctx).items():
+            if kind not in known:
+                known[kind] = bool(why)  # первые данные после входа — точка отсчёта
+            elif not why:
+                known[kind] = False  # прошло: следующий раз будет уже разворотом
+            elif not known[kind]:
+                return "tighten_sl", why
 
-        # 3. Funding развернулся против позиции → подтянуть SL
-        funding_signal = ctx.get("funding_signal", "neutral")
-        if side == "sell" and funding_signal == "short_overheated":
-            return "tighten_sl", "funding short_overheated — short squeeze risk"
-        if side == "buy" and funding_signal == "long_overheated":
-            return "tighten_sl", "funding long_overheated — long liquidation risk"
+        # 4–5. Крайний страх или жадность, каскад ликвидаций → закрыть сразу
+        danger = self._danger(side, ctx)
+        return ("force_close", danger) if danger else (None, "")
 
-        # 4. Экстремальный Fear&Greed → закрыть сразу (фиксируем прибыль)
+    def _turned_against(
+        self, sym: str, side: str, ctx: Dict[str, Any]
+    ) -> Dict[str, str]:
+        """{что: причина} по данным, которые есть: пустая причина — против позиции нет.
+
+        Данных по монете нет — ключа нет: молчание источника не значит «прошло».
+        """
+        out: Dict[str, str] = {}
+        regime = self._regimes.get(sym, "unknown")
+        if regime != "unknown":
+            out["regime"] = ""
+            if side == "buy" and regime == "trending_down":
+                out["regime"] = "regime_flip trending_down vs LONG"
+            if side == "sell" and regime == "trending_up":
+                out["regime"] = "regime_flip trending_up vs SHORT"
+        if "funding_signal" in ctx:
+            funding = ctx["funding_signal"]
+            out["funding"] = ""
+            if side == "sell" and funding == "short_overheated":
+                out["funding"] = "funding short_overheated — short squeeze risk"
+            if side == "buy" and funding == "long_overheated":
+                out["funding"] = "funding long_overheated — long liquidation risk"
+        return out
+
+    @staticmethod
+    def _danger(side: str, ctx: Dict[str, Any]) -> str:
+        """Причина закрыть позицию немедленно; она же не даёт такую открыть."""
         fear_greed = int(ctx.get("fear_greed", 50))
         if side == "sell" and fear_greed <= 10:
-            return "force_close", f"fear_greed={fear_greed} extreme_fear"
+            return f"fear_greed={fear_greed} extreme_fear"
         if side == "buy" and fear_greed >= 92:
-            return "force_close", f"fear_greed={fear_greed} extreme_greed"
-
-        # 5. Ликвидационный каскад → закрыть сразу
+            return f"fear_greed={fear_greed} extreme_greed"
         liq = ctx.get("liquidation_pressure", "neutral")
         if side == "buy" and liq == "long_liquidation":
-            return "force_close", "long_liquidation cascade — exit LONG"
+            return "long_liquidation cascade — exit LONG"
         if side == "sell" and liq == "short_squeeze":
-            return "force_close", "short_squeeze cascade — exit SHORT"
+            return "short_squeeze cascade — exit SHORT"
+        return ""
 
-        return None, ""
+    def entry_conflict(self, sym: str, side: str) -> str:
+        """Почему сделку не стоит открывать: её тут же закрыло бы правило выхода."""
+        ctx = self._current_market_ctx.get(sym, {})
+        danger = self._danger(side, ctx)
+        if not danger:
+            return ""
+        if danger.startswith("fear_greed"):
+            return (
+                f"крайний страх на рынке ({ctx['fear_greed']}): шорты сейчас закрываются"
+                if side == "sell"
+                else f"крайняя жадность на рынке ({ctx['fear_greed']}): "
+                "лонги сейчас закрываются"
+            )
+        return "идёт каскад ликвидаций против этой сделки"
 
     # ── Circuit-breaker persistence ───────────────────────────────────────────
 

@@ -5,16 +5,24 @@ from __future__ import annotations
 
 import json
 import logging
+from dataclasses import asdict
 from datetime import datetime, timezone
-from typing import Dict, Iterable, List, Optional, Set
+from typing import Any, Dict, Iterable, List, Optional, Set
 
 from bitbot.config import keys
 from bitbot.config.runtime.active import (
+    sac_model_path,
     set_active_market_type,
     set_active_profile,
+    set_coin_picks,
 )
 from bitbot.config.runtime.models import ModelSettings
-from bitbot.config.runtime.presets import _MARKET_PROFILES, _MARKET_TYPES
+from bitbot.config.runtime.presets import (
+    _MARKET_PROFILES,
+    _MARKET_TYPES,
+    CoinPick,
+    default_pick,
+)
 from bitbot.config.settings import Config
 
 logger = logging.getLogger(__name__)
@@ -122,15 +130,28 @@ class MarketSettings(ModelSettings):
 
     def get_sac_model_path(self) -> str:
         """Путь к SAC модели для текущего профиля. Fallback: Config.SAC_MODEL_PATH."""
-        profile = self.get_market_profile()
-        if profile and profile in _MARKET_PROFILES:
-            return str(_MARKET_PROFILES[profile]["model_path"])
-        return Config.SAC_MODEL_PATH
+        return self.get_sac_model_path_for_profile(self.get_market_profile())
+
+    def get_sac_model_path_for_profile(self, profile: str) -> str:
+        """Путь к SAC модели профиля на выбранном рынке (спот или фьючерсы)."""
+        if profile not in _MARKET_PROFILES:
+            return Config.SAC_MODEL_PATH
+        return sac_model_path(profile, self.get_market_type())
 
     # ── Market Profile ────────────────────────────────────────────────────────
     def get_market_profile(self) -> str:
         """Текущий профиль: 'bluechip' | 'altcoin' | '' (не задан)."""
         return self._get(keys.MARKET_PROFILE) or ""
+
+    def sync_active(self) -> None:
+        """Профиль и рынок из Redis → `active_profile()` этого процесса.
+
+        Их меняет приложение в своём процессе, поэтому бот сверяется каждый цикл: иначе
+        до перезапуска он жил со старым профилем (файл опыта, пороги, модель SAC).
+        """
+        set_active_profile(self.get_market_profile())
+        set_active_market_type(self.get_market_type())
+        set_coin_picks(self.coin_picks())
 
     def ensure_default_market_profile(self, default: str = "bluechip") -> str:
         """Применяет профиль по умолчанию, если он ещё не задан (первый запуск
@@ -146,21 +167,59 @@ class MarketSettings(ModelSettings):
         """Таймфрейм свечей. Fallback: Config.TIMEFRAME."""
         return self._get(keys.TIMEFRAME) or Config.TIMEFRAME
 
-    def get_min_volume_usdt(self) -> float:
-        """Минимальный 24h объём USDT. Fallback: Config.MIN_VOLUME_USDT."""
-        val = self._get(keys.MIN_VOLUME_USDT)
+    # ── Отбор монет: у каждого профиля свой ───────────────────────────────────
+    def get_coin_pick(self, profile: str = "") -> CoinPick:
+        """Правила отбора профиля (по умолчанию — торгующего): сохранённые или заводские."""
+        profile = profile or self.get_market_profile()
+        base = default_pick(profile) or CoinPick(
+            Config.SCAN_TOP_N, Config.MIN_VOLUME_USDT, Config.MAX_VOLUME_USDT
+        )
         try:
-            return float(val) if val is not None else Config.MIN_VOLUME_USDT
+            raw = self._r.redis_client.hget(keys.COIN_PICKS, profile)
+            return base.changed(json.loads(raw)) if raw else base
+        except Exception as e:  # нет Redis или битая запись — заводской отбор
+            logger.debug("coin pick of %r not read: %s", profile, e)
+            return base
+
+    def set_coin_pick(self, profile: str, changes: Dict[str, Any]) -> CoinPick:
+        """Меняет отбор профиля; ValueError — почему так нельзя."""
+        pick = self.get_coin_pick(profile).changed(changes)
+        profile = profile or self.get_market_profile()
+        self._r.redis_client.hset(keys.COIN_PICKS, profile, json.dumps(asdict(pick)))
+        logger.info("Runtime: отбор монет %s → %s", profile or "—", pick)
+        return pick
+
+    def reset_coin_pick(self, profile: str) -> CoinPick:
+        self._r.redis_client.hdel(keys.COIN_PICKS, profile)
+        return self.get_coin_pick(profile)
+
+    def coin_picks(self) -> Dict[str, CoinPick]:
+        return {p: self.get_coin_pick(p) for p in _MARKET_PROFILES}
+
+    def _set_pick(self, **changes: float) -> bool:
+        try:
+            self.set_coin_pick("", changes)
+            return True
         except ValueError:
-            return Config.MIN_VOLUME_USDT
+            return False
+
+    def get_scan_top_n(self) -> int:
+        return self.get_coin_pick().n
+
+    def set_scan_top_n(self, n: int) -> bool:
+        return self._set_pick(n=n)
+
+    def get_min_volume_usdt(self) -> float:
+        return self.get_coin_pick().min_volume
+
+    def set_min_volume_usdt(self, v: float) -> bool:
+        return self._set_pick(min_volume=v)
 
     def get_max_volume_usdt(self) -> float:
-        """Максимальный 24h объём USDT (0 = без ограничения). Fallback: Config."""
-        val = self._get(keys.MAX_VOLUME_USDT)
-        try:
-            return float(val) if val is not None else Config.MAX_VOLUME_USDT
-        except ValueError:
-            return Config.MAX_VOLUME_USDT
+        return self.get_coin_pick().max_volume
+
+    def set_max_volume_usdt(self, v: float) -> bool:
+        return self._set_pick(max_volume=v)
 
     def apply_market_profile(self, name: str) -> bool:
         """Применяет профиль рынка. Возвращает False если имя неизвестно."""
@@ -169,9 +228,7 @@ class MarketSettings(ModelSettings):
             return False
         self._set(keys.MARKET_PROFILE, name)
         self._set(keys.TIMEFRAME, str(profile.get("timeframe", "")))
-        self._set(keys.MIN_VOLUME_USDT, str(profile.get("min_volume_usdt", 0)))
-        self._set(keys.MAX_VOLUME_USDT, str(profile.get("max_volume_usdt", 0)))
-        self.set_scan_top_n(int(str(profile.get("scan_top_n", 20))))
+        # Отбор монет (сколько, оборот, движение) у профиля свой и при смене не сбрасывается.
         self.set_train_top_n(int(str(profile.get("train_top_n", 20))))
         self.set_risk_per_trade(float(str(profile.get("risk_per_trade", 0.02))))
         # «Кто решает» (MODE) профиль не меняет: это выбор владельца. Раньше профиль
@@ -298,27 +355,40 @@ class MarketSettings(ModelSettings):
                 out[g] = val
         return out
 
-    def get_sac_backup_path(self) -> str:
-        return self._get(keys.SAC_MODEL_BACKUP) or ""
+    def get_online_trades(self, profile: str) -> int:
+        """Закрытых сделок профиля, посчитанных автообучением."""
+        try:
+            key = f"{keys.ONLINE_TRADES_PREFIX}{profile}:{self.get_market_type()}"
+            return int(self._get(key) or 0)
+        except ValueError:
+            return 0
 
-    def set_sac_backup_path(self, path: str, profile: str = "") -> None:
-        self._set(keys.SAC_MODEL_BACKUP, path)
-        self._set(keys.SAC_BACKUP_PROFILE, profile)
-
-    def get_sac_backup_profile(self) -> str:
-        """Профиль, чью модель сохранила последняя резервная копия ('' — неизвестно)."""
-        return self._get(keys.SAC_BACKUP_PROFILE) or ""
+    def get_job_results(self) -> Dict[str, Any]:
+        """{задача: итог последнего запуска} — для вкладки «Обучение»."""
+        out: Dict[str, Any] = {}
+        try:
+            for k, v in (self._r.redis_client.hgetall(keys.JOB_RESULTS) or {}).items():
+                name = k.decode() if isinstance(k, bytes) else str(k)
+                out[name] = json.loads(v)
+        except Exception as e:
+            logger.warning("RuntimeConfig job results failed: %s", e)
+        return out
 
     def get_training_profiles(self) -> list:
         """Профили рынка для вкладки «Обучение»: таймфрейм, монеты, файл модели."""
         import datetime as _dt
         import os as _os
+        from glob import glob as _glob
 
         active = self.get_market_profile()
         rows = []
         for pid, cfg in _MARKET_PROFILES.items():
-            path = str(cfg["model_path"])
-            exists = _os.path.exists(path)
+            path = self.get_sac_model_path_for_profile(pid)
+            # Без паспорта (.meta.json) файл — от прежнего движка: его надо переобучить.
+            exists = _os.path.exists(path) and _os.path.exists(
+                path.replace(".zip", ".meta.json")
+            )
+            backups = _glob(path.replace(".zip", "_????????_??????.meta.json"))
             rows.append(
                 {
                     "id": pid,
@@ -327,6 +397,7 @@ class MarketSettings(ModelSettings):
                     "train_top_n": cfg["train_top_n"],
                     "model_path": path,
                     "model_exists": exists,
+                    "can_rollback": bool(backups),
                     "trained_at": (
                         _dt.datetime.fromtimestamp(
                             _os.path.getmtime(path), _dt.timezone.utc

@@ -5,12 +5,15 @@
 в файл bluechip, потому что путь к файлу считался в трёх местах по-разному.
 """
 
+import json
 import os
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from bitbot.config import runtime
+from bitbot.config.runtime.active import set_coin_picks
+from bitbot.config.runtime.presets import CoinPick
 from bitbot.config.settings import Config
 
 
@@ -21,27 +24,24 @@ def _reset_active():
     runtime.set_active_market_type("")
 
 
-def test_experiences_file_per_profile():
-    assert runtime.experiences_path("altcoin") == "data/experiences_altcoin.jsonl"
-    assert runtime.experiences_path("meme") == "data/experiences_meme.jsonl"
-    assert runtime.experiences_path("bluechip") == "data/experiences.jsonl"
-    assert runtime.experiences_path("") == "data/experiences.jsonl"
-
-
 def test_child_env_follows_what_the_bot_runs_now():
     runtime.set_active_profile("meme")
     runtime.set_active_market_type("spot")
+    set_coin_picks({"meme": CoinPick(7, max_range=30)})
     with patch.object(Config, "PAPER_TRADING", True):
-        assert runtime.child_env() == {
-            "PAPER_TRADING": "true",
-            "MARKET_TYPE": "spot",
-            "SAC_PROFILE": "meme",
-            "EXPERIENCES_PATH": "data/experiences_meme.jsonl",
-        }
+        env = runtime.child_env()
+    set_coin_picks({})
+    picks = json.loads(env.pop("COIN_PICKS"))
+    assert picks["meme"]["n"] == 7 and picks["meme"]["max_range"] == 30
+    assert env == {
+        "PAPER_TRADING": "true",
+        "MARKET_TYPE": "spot",
+        "SAC_PROFILE": "meme",
+    }
 
 
 def test_runtime_switches_do_not_touch_process_env(monkeypatch):
-    for k in ("SAC_PROFILE", "EXPERIENCES_PATH", "MARKET_TYPE"):
+    for k in ("SAC_PROFILE", "MARKET_TYPE"):
         monkeypatch.delenv(k, raising=False)
     redis = MagicMock()
     redis.redis_client.get.return_value = None
@@ -52,4 +52,4 @@ def test_runtime_switches_do_not_touch_process_env(monkeypatch):
 
     assert runtime.active_profile() == "altcoin"
     assert runtime.active_market_type() == "spot"
-    assert not {"SAC_PROFILE", "EXPERIENCES_PATH", "MARKET_TYPE"} & set(os.environ)
+    assert not {"SAC_PROFILE", "MARKET_TYPE"} & set(os.environ)

@@ -73,6 +73,7 @@ def build(path: str) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
                 "mode": d.get("mode"),
                 "regime": d.get("regime"),
                 "strategy": d.get("strategy"),
+                "side": out.get("side"),
                 "confidence": d.get("confidence"),
                 "outputs": d.get("outputs") or [],
                 "conf_trail": d.get("conf_trail") or [],
@@ -96,6 +97,8 @@ def status(path: str = "") -> Dict[str, Any]:
     hit = _cache.get(path)
     if hit and time.monotonic() - hit[0] < _TTL_S:
         return hit[1]
+    from bitbot.research import meta_gate  # noqa: PLC0415 — он сам читает этот модуль
+
     rows, stats = build(path)
     res = {
         "have": len(rows),
@@ -103,6 +106,7 @@ def status(path: str = "") -> Dict[str, Any]:
         "wins": sum(r["win"] for r in rows),
         "last": rows[-1]["ts"] if rows else None,
         **stats,
+        **meta_gate.summary(rows),
     }
     # ponytail: кэш в памяти процесса на 10 минут; полный проход по журналу — если счётчик нужен точнее
     _cache[path] = (time.monotonic(), res)

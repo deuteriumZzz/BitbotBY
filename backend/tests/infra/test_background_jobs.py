@@ -3,6 +3,7 @@
 import json
 from unittest.mock import AsyncMock, MagicMock
 
+from bitbot.ml.sac_features import FEATURE_NAMES, FEATURE_VERSION
 from bitbot.ops import jobs as oj
 from bitbot.workers import jobs as bj
 from bitbot.workers.commands import BotCommands
@@ -28,12 +29,13 @@ class FakeProc:
 class FakeRC:
     """RuntimeConfig с настоящим замком на словаре."""
 
+    def get_online_trades(self, profile):
+        return 7
+
     def __init__(self):
         self.locks, self.calls = {}, []
-        self.backup = ""
         self.model = "models/sac.zip"
         self.models = {}
-        self.backup_profile = ""
 
     def try_start_job(self, group, source, ttl):
         if group in self.locks:
@@ -52,14 +54,11 @@ class FakeRC:
 
     get_train_progress = get_tune_progress = get_backtest_progress
 
-    def get_sac_backup_path(self):
-        return self.backup
+    def get_market_type(self):
+        return "linear"
 
-    def set_sac_backup_path(self, p, profile=""):
-        self.backup, self.backup_profile = p, profile
-
-    def get_sac_backup_profile(self):
-        return self.backup_profile
+    def get_job_results(self):
+        return {"train": {"ok": True, "profile": "altcoin"}}
 
     def get_sac_model_path(self):
         return self.model
@@ -79,6 +78,9 @@ class FakeRC:
     def get_market_profile_config(self, name):
         return {"train_top_n": 30, "timeframe": "1h"}
 
+    def get_signal_confidence(self, paper):
+        return 0.6
+
     def __getattr__(self, name):  # set_*_progress / clear_*_progress
         return lambda *a, **k: self.calls.append((name, a))
 
@@ -97,6 +99,18 @@ def _setup(monkeypatch, procs):
 
     monkeypatch.setattr("asyncio.create_subprocess_exec", fake_exec)
     return BotCommands(bot), bot, r, rc, seen
+
+
+def _meta(tag):
+    """Паспорт модели нынешнего движка."""
+    return json.dumps(
+        {"feature_version": FEATURE_VERSION, "features": FEATURE_NAMES, "tag": tag}
+    )
+
+
+def _model(path, text="m"):
+    path.write_text(text)
+    path.with_suffix(".meta.json").write_text(_meta(text))
 
 
 def _types(r):
@@ -142,14 +156,45 @@ async def test_backtest_reports_progress_and_result(monkeypatch, tmp_path):
     assert _types(r)[0] == "job.progress" and _types(r)[-1] == "job.done"
     assert any(m["data"].get("pct") == 40 for _, m in r.published)
     assert _done(r)["best"] == {"strategy": "b", "sharpe": 0.3, "trades": 200}
-    assert ("set_backtest_progress", ({"pct": 40, "step": 8},)) in rc.calls
+    info = {"pct": 40, "step": 8, "profile": "altcoin"}
+    assert ("set_backtest_progress", (info,)) in rc.calls
 
 
-async def test_train_uses_profile_env_and_keeps_backup(monkeypatch, tmp_path):
+async def test_backtest_runs_on_chosen_profile_period_and_coins(monkeypatch, tmp_path):
+    """Выбор доходит до процесса, а настройки бота не трогает."""
+    monkeypatch.chdir(tmp_path)
+    cmds, bot, r, rc, seen = _setup(monkeypatch, [FakeProc([])])
+    args = {"job": "backtest", "profile": "meme", "months": 6, "coins": 10}
+    assert (await cmds.run_job(args))["started"]
+    await cmds._jobs._tasks["backtest"]
+    env = seen[0][1]["env"]
+    assert (env["BT_PROFILE"], env["BT_MONTHS"], env["BT_TOP_N"]) == ("meme", "6", "10")
+    assert env["MARKET_TYPE"] == "linear" and env["BT_MIN_CONF"] == "0.6"
+    assert _done(r)["profile"] == "meme" and _done(r)["market"] == "linear"
+    assert not [
+        c for c in rc.calls if c[0].startswith("set_") and "progress" not in c[0]
+    ]
+
+
+async def test_backtest_rejects_choices_outside_the_list(monkeypatch):
+    cmds, *_ = _setup(monkeypatch, [])
+    for bad in ({"months": 120}, {"coins": 500}, {"months": "год"}):
+        res = await cmds.run_job({"job": "backtest", **bad})
+        assert res["error"]["code"] == "bad_choice"
+
+
+def test_restart_frees_locks_of_dead_jobs(monkeypatch):
+    cmds, _, _, rc, _ = _setup(monkeypatch, [])
+    rc.locks = {"backtest": "app", "sac": "app"}
+    cmds.release_stale_jobs()
+    assert rc.locks == {}
+
+
+async def test_train_uses_profile_env(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     model = tmp_path / "sac.zip"
     model.write_text("m")
-    result = {"sac_pct": 5.0, "bh_pct": 20.0, "backup": "models/old.zip"}
+    result = {"sac_pct": 5.0, "bh_pct": 20.0, "passed": False}
     proc = FakeProc(
         ['TRAIN_PROGRESS:{"pct": 10}', "TRAIN_RESULT:" + json.dumps(result)]
     )
@@ -160,10 +205,8 @@ async def test_train_uses_profile_env_and_keeps_backup(monkeypatch, tmp_path):
     env = seen[0][1]["env"]
     assert env["TRAIN_TOP_N"] == "30" and env["BT_TIMEFRAME"] == "1h"
     assert env["SAC_PROFILE"] == "altcoin"
-    assert env["EXPERIENCES_PATH"] == "data/experiences_altcoin.jsonl"
     done = _done(r)
-    assert done["ok"] and done["worse"] is True  # 5% против 20%: хуже рынка
-    assert rc.backup == "models/old.zip"
+    assert done["ok"] and done["worse"] is True  # проверка преимущества не нашла
     bot.telegram.notify.assert_awaited()
 
 
@@ -173,7 +216,7 @@ async def test_tune_runs_two_stages(monkeypatch, tmp_path):
     model.write_text("m")
     procs = [
         FakeProc(['TUNE_PROGRESS:{"pct": 50, "trial": 15, "total": 30}']),
-        FakeProc(["TRAIN_RESULT:" + json.dumps({"sac_pct": 30, "bh_pct": 10})]),
+        FakeProc(["TRAIN_RESULT:" + json.dumps({"sac_pct": 30, "passed": True})]),
     ]
     cmds, bot, r, rc, seen = _setup(monkeypatch, procs)
     rc.model = str(model)
@@ -188,7 +231,9 @@ async def test_failed_script_reports_error_and_frees_the_lock(monkeypatch):
     cmds, bot, r, rc, _ = _setup(monkeypatch, [FakeProc([], code=1, err=b"boom")])
     await cmds.run_job({"job": "live_divergence"})
     await cmds._jobs._tasks["live_divergence"]
-    assert _done(r) == {"job": "live_divergence", "ok": False, "error": "boom"}
+    done = _done(r)
+    assert done.pop("at") > 0
+    assert done == {"job": "live_divergence", "ok": False, "error": "boom"}
     assert rc.locks == {}
 
 
@@ -201,31 +246,45 @@ async def test_report_output_is_trimmed(monkeypatch):
     assert out.startswith("…\n") and len(out) <= bj.REPORT_LIMIT + 3
 
 
-async def test_rollback(monkeypatch, tmp_path):
-    cmds, bot, r, rc, _ = _setup(monkeypatch, [])
-    assert (await cmds.rollback_model({}))["error"]["code"] == "no_backup"
-    backup, model = tmp_path / "old.zip", tmp_path / "sac.zip"
-    backup.write_text("old")
-    model.write_text("new")
-    rc.backup, rc.model = str(backup), str(model)
-    rc.locks["sac"] = "telegram"  # идёт обучение — откат запрещён
-    assert (await cmds.rollback_model({}))["error"]["code"] == "busy"
-    rc.locks.clear()
-    assert await cmds.rollback_model({}) == {"rolled_back": True}
-    assert model.read_text() == "old"
-    assert "model.rolled_back" in _types(r)
-
-
-async def test_train_other_profile_and_rollback_restores_that_model(
+async def test_rollback_swaps_only_that_profile_and_can_be_undone(
     monkeypatch, tmp_path
 ):
+    cmds, bot, r, rc, _ = _setup(monkeypatch, [])
+    alt, meme = tmp_path / "sac_altcoin_futures.zip", tmp_path / "sac_meme_futures.zip"
+    rc.models = {"altcoin": str(alt), "meme": str(meme)}
+    alt.write_text("new")
+    meme.write_text("meme")
+    (tmp_path / "sac_altcoin_futures.meta.json").write_text(_meta("new"))
+    assert (await cmds.rollback_model({"profile": "altcoin"}))["error"][
+        "code"
+    ] == "no_backup"
+    (tmp_path / "sac_altcoin_futures_20260101_000000.zip").write_text("old")
+    (tmp_path / "sac_altcoin_futures_20260101_000000.meta.json").write_text(
+        _meta("old")
+    )
+    rc.locks["sac"] = "app"  # идёт обучение — откат запрещён
+    assert (await cmds.rollback_model({"profile": "altcoin"}))["error"][
+        "code"
+    ] == "busy"
+    rc.locks.clear()
+    assert (await cmds.rollback_model({"profile": "nope"}))["error"][
+        "code"
+    ] == "unknown_profile"
+
+    assert await cmds.rollback_model({"profile": "altcoin"}) == {"rolled_back": True}
+    stats = tmp_path / "sac_altcoin_futures.meta.json"
+    assert (alt.read_text(), stats.read_text()) == ("old", _meta("old"))
+    assert meme.read_text() == "meme"  # чужой профиль не тронут
+    assert "model.rolled_back" in _types(r)
+    await cmds.rollback_model({"profile": "altcoin"})  # передумали
+    assert (alt.read_text(), stats.read_text()) == ("new", _meta("new"))
+
+
+async def test_train_other_profile_uses_its_own_files(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     meme = tmp_path / "meme.zip"
     meme.write_text("new")
-    old = tmp_path / "old.zip"
-    old.write_text("old")
-    result = {"sac_pct": 30.0, "bh_pct": 10.0, "backup": str(old)}
-    proc = FakeProc(["TRAIN_RESULT:" + json.dumps(result)])
+    proc = FakeProc(["TRAIN_RESULT:" + json.dumps({"sac_pct": 30.0, "passed": True})])
     cmds, bot, r, rc, seen = _setup(monkeypatch, [proc])
     rc.models = {"meme": str(meme)}
     bad = await cmds.run_job({"job": "train", "profile": "nope"})
@@ -234,33 +293,32 @@ async def test_train_other_profile_and_rollback_restores_that_model(
     await cmds._jobs._tasks["sac"]
     env = seen[0][1]["env"]
     assert env["SAC_PROFILE"] == "meme" and env["SAC_MODEL_PATH"] == str(meme)
-    assert rc.backup_profile == "meme"
-    assert await cmds.rollback_model({}) == {"rolled_back": True}
-    assert meme.read_text() == "old"  # а не модель активного профиля
+    assert env["MARKET_TYPE"] == "linear" and env["TOTAL_TIMESTEPS"] == "50000"
+    done = _done(r)
+    assert (done["profile"], done["market"]) == ("meme", "linear")
+    stored = json.loads(r.hgetall("bot:job_results")["train"])
+    assert stored["sac_pct"] == 30.0 and stored["at"] > 0  # виден после перезагрузки
 
 
-def test_status_reports_rollback_and_running(tmp_path):
+def test_status_reports_running_and_last_results():
     rc = FakeRC()
-    backup = tmp_path / "b.zip"
-    backup.write_text("x")
-    rc.backup = str(backup)
     rc.locks["sac"] = "telegram"
     st = oj.status(rc)
-    assert st["running"] == {"sac": "telegram"} and st["rollback_available"] is True
+    assert st["running"] == {"sac": "telegram"} and st["last"]["train"]["ok"]
 
 
 def test_job_groups_exclude_each_other_only_where_needed():
     assert oj.JOBS["train"].group == oj.JOBS["tune"].group == "sac"
     groups = {j.group for j in oj.JOBS.values()}
-    assert len(groups) == 5
+    assert len(groups) == 6
 
 
 async def test_trained_model_needs_owner_approval(monkeypatch, tmp_path):
     """Обученная модель — кандидат: торгует только после кнопки допуска; переобучение снимает допуск."""
     monkeypatch.chdir(tmp_path)
     model = tmp_path / "sac.zip"
-    model.write_text("m")
-    result = {"sac_pct": 25.0, "bh_pct": 20.0}
+    _model(model)
+    result = {"sac_pct": 25.0, "bh_pct": 20.0, "passed": True, "folds_won": 3}
     procs = [FakeProc(["TRAIN_RESULT:" + json.dumps(result)]) for _ in range(2)]
     cmds, bot, r, rc, _ = _setup(monkeypatch, procs)
     rc.model = str(model)
@@ -271,7 +329,7 @@ async def test_trained_model_needs_owner_approval(monkeypatch, tmp_path):
         m for m in (await cmds.model_status({}))["models"] if m["profile"] == "altcoin"
     )
     assert alt["exists"] and alt["stage"] == "candidate"
-    assert alt["metrics"] == {"sac_pct": 25.0, "bh_pct": 20.0, "worse": False}
+    assert alt["metrics"] == {**result, "worse": False}
 
     assert (await cmds.approve_model({"profile": "nope"}))["error"][
         "code"

@@ -22,6 +22,8 @@ from bitbot.storage.decision_ledger import ledger_files
 
 BOARD_PATH = "data/ai_scoreboard.json"
 MIN_N = 200  # предложение: столько проверенных прогнозов до вердикта
+MIN_BLOCKS = 20  # разных отрезков времени: 200 вопросов за один день — это один рынок
+MIN_T = 2.5  # счёт пересматривают каждые полчаса: порог 2 случайность прошла бы
 SKILL_MARGIN = 0.02  # предложение: «лучше монетки» — skill выше этого
 MAX_FETCH = 150  # запросов свечей за один проход
 _TF_S = {"m": 60, "h": 3600, "d": 86400}
@@ -68,6 +70,13 @@ def resolve(
             "p": float(it["p_up"]),
             "y": _outcome(touch, "up"),
         }
+        if it.get("sac") is not None:
+            span = tf_seconds(str(rec["timeframe"])) * int(rec["horizon"])
+            out[f"{rec['ts']}|{it['symbol']}|up"] |= {
+                "sac": float(it["sac"]),
+                "model": rec.get("sac_model"),
+                "block": int(_ts(rec) // span),
+            }
     for tr in rec.get("trades") or []:
         bars = candles.get(tr["symbol"])
         sl, tp, p = tr.get("stop_loss"), tr.get("take_profit"), tr.get("p_win")
@@ -114,6 +123,49 @@ def score(rows: Iterable[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
             "verdict": verdict,
         }
     return out
+
+
+def duel(rows: Iterable[Dict[str, Any]], model: str) -> Dict[str, Any]:
+    """SAC против AI на одних и тех же вопросах: куда цена пойдёт первой.
+
+    SAC доказала, что может спорить с AI, когда одновременно: общих проверок не меньше
+    `MIN_N`, она чаще права, чем AI, и её ответы связаны с исходом не случайно. Последнее
+    считается без общего уклона: сеть, которая на падающем рынке всегда отвечает «вниз»,
+    угадывает часто, но ничего не предсказывает. Вопросы одного отрезка времени зависимы
+    (рынок один на всех), поэтому случайность меряется по отрезкам, а не по вопросам.
+    """
+    pairs = [
+        (float(r["sac"]) > 0, float(r["p"]), int(r["y"]), int(r["block"]))
+        for r in rows
+        if model and r.get("model") == model and r.get("y") is not None
+        # ровно 0.5 — AI не ответил, сравнивать не с чем
+        if r.get("sac") is not None and float(r["p"]) != 0.5
+    ]
+    n = len(pairs)
+    out: Dict[str, Any] = {"model": model, "n": n, "need": MIN_N, "proven": False}
+    if not n:
+        return out
+    out["sac"] = round(sum(up == bool(y) for up, _, y, _ in pairs) / n, 3)
+    out["ai"] = round(sum((p > 0.5) == bool(y) for _, p, y, _ in pairs) / n, 3)
+    mean_up = sum(up for up, *_ in pairs) / n
+    mean_y = sum(y for _, _, y, _ in pairs) / n
+    blocks: Dict[int, float] = {}
+    for up, _, y, b in pairs:
+        blocks[b] = blocks.get(b, 0.0) + (up - mean_up) * (y - mean_y)
+    spread = sum(v * v for v in blocks.values()) ** 0.5
+    t = sum(blocks.values()) / spread if spread > 0 else 0.0
+    out["blocks"], out["t"] = len(blocks), round(t, 2)
+    out["proven"] = bool(
+        n >= MIN_N
+        and len(blocks) >= MIN_BLOCKS
+        and out["sac"] > out["ai"]
+        and t >= MIN_T
+    )
+    return out
+
+
+def read_duel(model: str, path: str = BOARD_PATH) -> Dict[str, Any]:
+    return duel((_load(path).get("resolved") or {}).values(), model)
 
 
 def untrusted(summary: Dict[str, Dict[str, Any]]) -> List[str]:

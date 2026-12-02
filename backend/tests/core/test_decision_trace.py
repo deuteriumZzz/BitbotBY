@@ -83,7 +83,7 @@ def test_steps_saved_with_opened_trade():
     assert [s["node"] for s in steps] == ["scan", "strat", "ai", "sac", "risk", "order"]
     assert steps[0]["text"] == "в выборке из 3 монет · прошла предфильтр"
     assert steps[1]["text"] == "подсказка: AI отнёс сигнал к «breakout»"
-    assert steps[2]["ok"] is True and steps[2]["text"].startswith("Gemini: LONG · 0.71")
+    assert steps[2]["ok"] is True and steps[2]["text"].startswith("Gemini: LONG · 71%")
     assert "после сбоя: Groq — лимит" in steps[2]["text"]
     assert steps[3] == {"node": "sac", "ok": None, "text": "не участвует"}
     assert steps[5] == {"node": "order", "ok": True, "text": "открыта LONG по 67412.5"}
@@ -136,7 +136,13 @@ def test_context_signal_is_not_called_fallback():
     t.on_event("radar.stage", {"stage": "scan", "symbols": ["CFG/USDT"]})
     t.on_event(
         "radar.stage",
-        {"stage": "signal", "symbol": "CFG/USDT", "side": "long", "strategy": "context_signal", "reasoning": "контекст рынка"},
+        {
+            "stage": "signal",
+            "symbol": "CFG/USDT",
+            "side": "long",
+            "strategy": "context_signal",
+            "reasoning": "контекст рынка",
+        },
     )
     assert t.summary()["nodes"]["strat"]["text"] == "контекст рынка: CFG ▲"
 
@@ -175,7 +181,15 @@ async def test_trace_column_saved_and_read_back(tmp_path):
 def test_forecast_note_says_who_and_how():
     from bitbot.domain.decision.trace import _forecast_note
 
-    assert _forecast_note({"forecaster": "timesfm", "chronos_signal": "up"}, "long") == "прогноз TimesFM: согласен (+0.05)"
-    assert _forecast_note({"forecaster": "chronos", "chronos_signal": "up"}, "short") == "прогноз Chronos: против (−0.15)"
-    assert _forecast_note({"forecaster": "chronos", "chronos_signal": "off"}, "long") == ""
+    assert (
+        _forecast_note({"forecaster": "timesfm", "chronos_signal": "up"}, "long")
+        == "прогноз TimesFM: согласен (+5%)"
+    )
+    assert (
+        _forecast_note({"forecaster": "chronos", "chronos_signal": "up"}, "short")
+        == "прогноз Chronos: против (−15%)"
+    )
+    assert (
+        _forecast_note({"forecaster": "chronos", "chronos_signal": "off"}, "long") == ""
+    )
     assert _forecast_note({"chronos_signal": "up"}, "long") == ""

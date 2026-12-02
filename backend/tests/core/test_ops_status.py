@@ -43,7 +43,11 @@ def test_explicit_env_overrides_paper_default():
 
 
 def _bot(**kw):
-    return SimpleNamespace(ws_stream=None, _last_backup=None, **kw)
+    rc = SimpleNamespace(
+        get_forecaster=lambda: "chronos",
+        get_orchestrator_today=lambda: {"seen": 20, "asked": 4},
+    )
+    return SimpleNamespace(ws_stream=None, _last_backup=None, _runtime_config=rc, **kw)
 
 
 def test_ops_status_shape_without_ws():
@@ -53,6 +57,22 @@ def test_ops_status_shape_without_ws():
     assert st["ws"] is None and st["backup"] is None and st["emergency"] == 0
     assert st["mode"] in ("paper", "live")
     assert st["reconcile"] is None  # paper: сверки с биржей нет
+    assert st["duel"] is None and st["orchestrator"]["asked"] == 4
+
+
+def test_duel_status_shows_only_the_current_model():
+    sac = SimpleNamespace(model_id="m:2")
+    bot = _bot(
+        combiner=SimpleNamespace(sac=sac),
+        sac_duel={"model": "m:1", "n": 300, "proven": True},
+        _sac_can_argue=lambda: False,
+    )
+    assert (
+        ops_tasks.sac_duel_status(bot)["n"] is None
+    )  # счёт прежней модели не показываем
+    bot.sac_duel["model"] = "m:2"
+    st = ops_tasks.sac_duel_status(bot)
+    assert st["n"] == 300 and st["proven"] and not st["votes"]
 
 
 def test_run_config_record_writes_ledger_and_swallows_errors():

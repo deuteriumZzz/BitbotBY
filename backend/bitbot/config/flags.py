@@ -98,14 +98,7 @@ FLAGS: Tuple[Flag, ...] = (
     Flag(
         "FUNDING_IN_PNL",
         "выплаты funding входят в результат сделки",
-        False,
-        False,
-        "gated",
-    ),
-    Flag(
-        "SAC_V2_ENABLED",
-        "SAC v2 вместо v1; торгует только после допуска в реестре моделей",
-        False,
+        True,
         False,
         "gated",
     ),
@@ -180,6 +173,19 @@ FLAGS: Tuple[Flag, ...] = (
         True,
         "live",
     ),
+)
+
+# Включаются и выключаются в приложении на ходу (Настройки → Защита и наблюдение):
+# бот сверяется с ними каждые несколько секунд (workers/ops.switches_loop).
+SWITCHES: Tuple[str, ...] = (
+    "DATA_QUALITY_GATE",
+    "DB_BACKUP_ENABLED",
+    "WS_SHADOW_ENABLED",
+    "RISK_GATE_SHADOW",
+    "AI_SANITIZE_PROMPT",
+    "AI_STRICT_VALIDATION",
+    "AI_RAG_CONTEXT",
+    "FUNDING_IN_PNL",
 )
 
 BY_KEY: Dict[str, Flag] = {f.key: f for f in FLAGS}

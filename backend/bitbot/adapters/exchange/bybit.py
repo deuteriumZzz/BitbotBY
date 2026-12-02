@@ -133,6 +133,31 @@ class BybitAPI:
         if self.exchange is not None:
             self.exchange.options["defaultType"] = self._current_market_type()
 
+    def _use_contracts(self) -> None:
+        """На фьючерсах имя 'BTC/USDT' означает бессрочный контракт, а не спот.
+
+        Бот везде называет монету 'BTC/USDT', а ccxt по такому имени выбирает спот
+        независимо от defaultType: в режиме фьючерсов цены, свечи и (в Live) ордера
+        уходили на спот, а монеты без спота не находились совсем. Подмена одна —
+        через `market()` проходят все методы ccxt. Спота вместо контракта не даём:
+        ордер не на том рынке хуже отказа.
+        """
+        exchange = self.exchange
+        find = exchange.market
+
+        def market(symbol: str) -> Any:
+            markets = exchange.markets or {}
+            if exchange.options.get("defaultType") == "spot" or ":" in symbol:
+                return find(symbol)
+            if not markets:
+                return find(symbol)
+            perpetual = markets.get(f"{symbol}:USDT")
+            if perpetual is None and "/" in symbol:
+                raise ccxt.BadSymbol(f"{symbol}: на бирже нет бессрочного контракта")
+            return perpetual or find(symbol)
+
+        exchange.market = market
+
     async def initialize(
         self, api_key: str, api_secret: str, testnet: bool = False
     ) -> None:
@@ -176,6 +201,7 @@ class BybitAPI:
                         "options": self._ccxt_options(),
                     }
                 )
+            self._use_contracts()
             await self.exchange.load_markets()
             self.logger.info("Bybit API инициализирован успешно")
         except ccxt.AuthenticationError as e:
@@ -220,6 +246,8 @@ class BybitAPI:
         :raises ccxt.NetworkError: После исчерпания попыток retry.
         """
         cache_key = f"{symbol}:{timeframe}:{limit}"
+        if self._current_market_type() != "spot":
+            cache_key += ":perp"  # цены спота и контракта не смешиваем
 
         cached_data = self.redis.load_market_data(cache_key)
         if cached_data is not None:
@@ -873,11 +901,12 @@ class BybitAPI:
         :param quantity: Исходное количество.
         :return: Округлённое количество, или 0.0 если меньше минимума.
         """
-        if self.exchange is None or symbol not in (self.exchange.markets or {}):
+        found = self._market_for(symbol) if self.exchange is not None else None
+        if found is None:
             return quantity
         try:
             rounded = float(self.exchange.amount_to_precision(symbol, quantity))
-            market = self.exchange.markets[symbol]
+            market = found[1]
             min_qty = float(
                 (market.get("limits") or {}).get("amount", {}).get("min") or 0
             )

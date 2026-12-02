@@ -142,6 +142,9 @@ class _ReplayRC:
     def get_market_profile(self) -> str:
         return self._s.get("profile", "")
 
+    def hot(self, key: str) -> Any:
+        return None  # записаны уже ответы AI: оркестратор повторять нечего
+
     def get_chronos_enabled(self) -> bool:
         return bool(self._s.get("chronos_enabled"))
 
@@ -164,6 +167,7 @@ async def replay_combine(inp: Dict[str, Any]) -> List[Dict[str, Any]]:
         sac=_ReplaySAC(inp.get("sac") or {}),
         forecaster=forecaster,
     )
+    combiner.sac_votes = lambda: bool(st.get("sac_votes", True))
     return await combiner.combine(
         copy.deepcopy(inp["snapshots"]),
         inp["balance"],

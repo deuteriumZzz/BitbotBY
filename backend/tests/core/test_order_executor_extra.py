@@ -54,6 +54,7 @@ def _make_cfg(
     cfg.MAX_CORRELATION = max_corr
     cfg.DEFAULT_STRATEGY = "rsi"
     cfg.RISK_PER_TRADE = 0.01
+    cfg.MAX_POSITION_SIZE = 1.0
     cfg.TIMEFRAME = "15m"
     cfg.COMMISSION_RATE = 0.001
     cfg.AUTO_EXECUTE = auto_execute
@@ -1147,28 +1148,6 @@ class TestRoundQuantityZero:
                     await executor.execute(_TOP_BUY, {}, 10_000.0)
         assert "BTC/USDT" not in monitored
         executor._trade_history.record_open.assert_not_called()
-
-
-# ── configure_risk ────────────────────────────────────────────────────────────
-
-
-class TestConfigureRisk:
-    def test_configure_risk_updates_risk_manager(self):
-        """configure_risk sets risk_manager attributes."""
-        executor, _, _ = _make_executor()
-        executor.configure_risk(
-            max_positions=10, risk_per_trade=0.02, drawdown_scale_enabled=False
-        )
-        assert executor._risk_manager.max_positions == 10
-        assert executor._risk_manager.risk_per_trade == pytest.approx(0.02)
-        assert executor._risk_manager.drawdown_scale_enabled is False
-
-    def test_configure_risk_with_none_values_no_op(self):
-        """configure_risk with all None doesn't touch risk_manager."""
-        executor, _, _ = _make_executor()
-        executor._risk_manager.max_positions = 5
-        executor.configure_risk()
-        assert executor._risk_manager.max_positions == 5
 
 
 # ── Placeholder cleanup ───────────────────────────────────────────────────────

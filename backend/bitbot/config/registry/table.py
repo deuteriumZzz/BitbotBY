@@ -16,6 +16,7 @@ from bitbot.config.registry.model import (
     _G_LEV,
     _G_MON,
     _G_NEWS,
+    _G_OPS,
     _G_PORT,
     _G_RISK,
     _G_SAC,
@@ -45,6 +46,7 @@ _GROUP_ORDER = (
     _G_TRUST,
     _G_SEASON,
     _G_SAC,
+    _G_OPS,
     _G_MON,
     _G_SERVER,
 )

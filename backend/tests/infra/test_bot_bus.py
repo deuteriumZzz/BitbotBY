@@ -7,6 +7,7 @@ import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
+import ccxt
 import pytest
 
 from bitbot.config import keys
@@ -170,7 +171,10 @@ async def fake_bot():
         _handle_restart=AsyncMock(),
         _monitored={"SOL/USDT": pos},
         _monitored_lock=asyncio.Lock(),
-        api=SimpleNamespace(get_current_price=AsyncMock(return_value=101.5)),
+        api=SimpleNamespace(
+            get_current_price=AsyncMock(return_value=101.5),
+            get_balance=AsyncMock(return_value={"free": {"USDT": 300.0}}),
+        ),
         _position_monitor=SimpleNamespace(
             _force_close_at_market=AsyncMock(),
             close_fraction=AsyncMock(
@@ -236,6 +240,22 @@ async def test_live_with_correct_pin_switches_mode(fake_bot, paper_with_pin):
     assert result == {"paper": False, "changed": True}
     fake_bot._runtime_config.apply_paper_trading.assert_called_once_with(False)
     fake_bot._handle_mode_switch.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "answer, code",
+    [
+        (ccxt.AuthenticationError("key expired"), "key_rejected"),
+        ([None], "exchange_unreachable"),
+    ],
+)
+async def test_live_is_refused_when_key_does_not_work(
+    fake_bot, paper_with_pin, answer, code
+):
+    fake_bot.api.get_balance = AsyncMock(side_effect=answer)
+    result = await BotCommands(fake_bot).account_mode({"paper": False, "pin": "4821"})
+    assert result["error"]["code"] == code
+    fake_bot._runtime_config.apply_paper_trading.assert_not_called()
 
 
 async def test_back_to_paper_needs_no_pin(fake_bot, monkeypatch):

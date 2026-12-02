@@ -31,6 +31,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pandas as pd
 
+from bitbot.config.runtime import set_active_market_type, set_active_profile
+
 HERE = Path(__file__).parent
 GOLDEN_PATH = HERE / "golden.json"
 SYMBOLS = ("BTC/USDT", "ETH/USDT", "SOL/USDT")
@@ -275,6 +277,9 @@ def _run(coro: Any) -> Any:
 
 
 def build() -> Dict[str, Any]:
+    # Профиль и рынок — общие на процесс: другие тесты могли их переключить.
+    set_active_profile("")
+    set_active_market_type("")
     frames = _frames()
     market = market_and_strategies(frames)
     last_snaps = {s: rows[-1]["snapshot"] for s, rows in market.items()}

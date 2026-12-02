@@ -174,6 +174,14 @@ class RiskSettings(TradingSettings):
         except (ValueError, TypeError):
             return default
 
+    def set_leverage_dd_threshold(self, value: float) -> bool:
+        v = float(value)
+        if not 0.05 <= v <= 0.5:
+            return False
+        self._set(keys.LEVERAGE_DD_THRESHOLD, str(v))
+        logger.info("Runtime: leverage_dd_threshold → %.3f", v)
+        return True
+
     def get_leverage_mode(self) -> str:
         """Режим плеча: fixed | volatility | full."""
         val = self._get(keys.LEVERAGE_MODE)

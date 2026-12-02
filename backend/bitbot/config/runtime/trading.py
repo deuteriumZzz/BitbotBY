@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import Set
 
 from bitbot.config import keys
@@ -12,6 +13,10 @@ from bitbot.config.runtime.presets import _VALID_MODES, _hour_in
 from bitbot.config.settings import Config
 
 logger = logging.getLogger(__name__)
+
+# Отметка «жив» старше этого — не сбой, а новый запуск (включили компьютер, сервер).
+CRASH_WINDOW_S = 900
+CRASHES_PER_HOUR = 3
 
 
 class TradingSettings(RuntimeBase):
@@ -27,22 +32,6 @@ class TradingSettings(RuntimeBase):
         logger.info("Runtime: режим изменён → %s", mode)
         return True
 
-    # ── Scan top N ────────────────────────────────────────────────────────────
-    def get_scan_top_n(self) -> int:
-        val = self._get(keys.SCAN_TOP_N)
-        try:
-            n = int(val) if val else Config.SCAN_TOP_N
-            return max(1, min(n, 200))
-        except (ValueError, TypeError):
-            return Config.SCAN_TOP_N
-
-    def set_scan_top_n(self, n: int) -> bool:
-        if not (1 <= n <= 200):
-            return False
-        self._set(keys.SCAN_TOP_N, str(n))
-        logger.info("Runtime: scan_top_n изменён → %d", n)
-        return True
-
     # ── Pause ─────────────────────────────────────────────────────────────────
     def is_paused(self) -> bool:
         return self._get(keys.PAUSED) == "1"
@@ -50,6 +39,57 @@ class TradingSettings(RuntimeBase):
     def set_paused(self, paused: bool) -> None:
         self._set(keys.PAUSED, "1" if paused else "0")
         logger.info("Runtime: бот %s", "на паузе" if paused else "возобновлён")
+
+    def resume_by_owner(self) -> None:
+        """«Запустить» в приложении: с этого момента бот открывает сделки."""
+        self.set_paused(False)
+        self.mark_setup_done()
+        self._set(keys.HOLD, "")
+        self._set(keys.RUN_CRASHES, "0")  # считаем сбои заново
+
+    def pulse(self) -> None:
+        """Процесс жив. По давности отметки старт отличает сбой от нового запуска."""
+        self._set(keys.RUN_PULSE, str(int(time.time())))
+
+    def mark_stopped(self, reason: str) -> None:
+        """Остановка по команде: `app` — перезапуск из приложения, иначе выключение."""
+        self._set(keys.RUN_PULSE, reason)
+
+    def hold_on_start(self) -> str:
+        """Сам по себе запуск торговлю не начинает: новых сделок нет до «Запустить».
+
+        Возвращает, что вышло: `launch` и `crash` — ждёт кнопки, `crashes` — падал
+        слишком часто и тоже ждёт, `resumed` — продолжил после сбоя (включено
+        «Продолжать после сбоя»), пусто — состояние прежнее. Открытые сделки бот
+        ведёт в любом случае.
+        """
+        last = self._get(keys.RUN_PULSE) or ""
+        self.pulse()
+        if self.is_paused() or last == "app":
+            return ""
+        fresh = last.isdigit() and 0 <= time.time() - int(last) <= CRASH_WINDOW_S
+        if not fresh:
+            why = "launch"
+        elif self.hot("AUTO_RESUME", False) is not True:
+            why = "crash"
+        elif self._count_crash() > CRASHES_PER_HOUR:
+            why = "crashes"
+        else:
+            return "resumed"
+        self.set_paused(True)
+        self._set(keys.HOLD, why)
+        return why
+
+    def _count_crash(self) -> int:
+        """Сбоев за последний час. Не смогли посчитать — считаем, что слишком много."""
+        try:
+            n = int(self._r.redis_client.incr(keys.RUN_CRASHES))
+            if n == 1:
+                self._r.redis_client.expire(keys.RUN_CRASHES, 3600)
+            return n
+        except Exception as e:
+            logger.warning("Crash counter unavailable: %s", e)
+            return CRASHES_PER_HOUR + 1
 
     def hold_until_setup(self) -> bool:
         """Самый первый запуск: новых входов нет, пока владелец сам не включит бота.

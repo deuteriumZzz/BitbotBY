@@ -19,8 +19,8 @@ BACKTEST = "bitbot.research.backtest"
 ALPHA_REPORT = "bitbot.research.paper_alpha_report"
 LIVE_DIVERGENCE = "bitbot.research.backtest_live_divergence"
 AI_ISOLATION = "bitbot.research.ai_signal_isolation_backtest"
+FORECAST_REPORT = "bitbot.research.forecast_report"
 TRAIN_SAC = "bitbot.ml.train_sac"
-TRAIN_SAC_V2 = "bitbot.ml.train_sac_v2"
 TUNE_SAC = "bitbot.ml.tune_sac"
 TIMESFM_WORKER = "bitbot.ai.forecast.timesfm_worker"
 SECRETS_IMPORT = "bitbot.config.secrets_import"
@@ -33,8 +33,8 @@ ALL = (
     ALPHA_REPORT,
     LIVE_DIVERGENCE,
     AI_ISOLATION,
+    FORECAST_REPORT,
     TRAIN_SAC,
-    TRAIN_SAC_V2,
     TUNE_SAC,
     TIMESFM_WORKER,
     SECRETS_IMPORT,

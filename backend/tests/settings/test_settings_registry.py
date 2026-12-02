@@ -210,16 +210,37 @@ def test_settings_with_their_own_section_exist_in_the_registry():
     assert keys <= set(reg.BY_KEY), keys - set(reg.BY_KEY)
 
 
-def test_old_config_problem_does_not_block_unrelated_changes(monkeypatch, tmp_path):
-    # Бот уже в Hybrid без обученной SAC: Config.validate() падает и без правки.
-    monkeypatch.setattr(Config, "MODE", "hybrid")
-    monkeypatch.setattr(Config, "SAC_MODEL_PATH", str(tmp_path / "нет.zip"))
+def test_network_modes_need_a_trained_model(monkeypatch, tmp_path):
+    monkeypatch.setattr(Config, "SAC_MODEL_PATH", str(tmp_path / "sac_model.zip"))
+    (tmp_path / "sac_model.zip").write_text("от прежнего движка")
+    _, errors = reg.validate_patch(Config, {"MODE": "dqn"}, _current())
+    assert "не обучена" in errors["MODE"]
+    _, errors = reg.validate_patch(Config, {"MODE": "hybrid"}, _current())
+    assert errors == {}  # пока модели нет, в Hybrid решает AI
+    # уже выбранный режим не мешает менять остальное
     current = _current()
-    current["MODE"] = {"value": "hybrid"}
+    current["MODE"] = {"value": "dqn"}
     _, errors = reg.validate_patch(Config, {"QUIET_HOURS": "15-0"}, current)
     assert errors == {}
-    # А перейти в Hybrid без модели из рабочего режима по-прежнему нельзя.
-    current["MODE"] = {"value": "local"}
-    monkeypatch.setattr(Config, "MODE", "local")
-    _, errors = reg.validate_patch(Config, {"MODE": "hybrid"}, current)
-    assert "SAC model not found" in errors.get("_config", "")
+    (tmp_path / "sac_model_futures.meta.json").write_text("{}")
+    _, errors = reg.validate_patch(Config, {"MODE": "dqn"}, _current())
+    assert errors == {}
+
+
+def test_every_hot_setting_saves_and_reads_back():
+    """Каждая «мгновенная» настройка сохраняется и читается своим методом RuntimeConfig.
+
+    Ловит ссылку на несуществующий метод: так LEVERAGE_DD_THRESHOLD падал с 500 при сохранении.
+    """
+    from bitbot.config.runtime import RuntimeConfig
+
+    r = FakeRedis()
+    rc = RuntimeConfig(MagicMock(redis_client=r))
+    for s in reg.SETTINGS:
+        if s.hot_get is not None:
+            s.hot_get(rc)
+        if s.key in ("MODE", "MARKET_TYPE"):
+            continue  # меняют режим работы бота целиком — проверяются своими тестами
+        if s.hot_set is not None and s.default is not None:
+            reg.apply_patch(rc, r, {s.key: s.default})
+            assert reg.current_values(Config, rc, r)[s.key]["value"] == s.default, s.key

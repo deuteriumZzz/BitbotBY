@@ -43,12 +43,14 @@ class CycleRunner:
         portfolio_optimizer: "PortfolioOptimizer",
         telegram: "TelegramNotifier",
         get_current_regime: Callable[[], str],
+        get_trade_share: Callable[[], float] = lambda: Config.RISK_PER_TRADE,
     ) -> None:
         self._news = news
         self._scanner = scanner
         self._optimizer = portfolio_optimizer
         self._telegram = telegram
         self._get_current_regime = get_current_regime
+        self._get_trade_share = get_trade_share  # «Размер сделки» из приложения
         # symbol → last notified action; prevents re-sending identical signals
         self._last_signals: Dict[str, str] = {}
 
@@ -98,17 +100,18 @@ class CycleRunner:
 
         Когда ≥2 buy-сигналов, запускает PortfolioOptimizer.allocate()
         на матрице доходностей и добавляет "alloc_fraction" в каждую рек.
-        Одиночные и sell-сигналы получают Config.RISK_PER_TRADE по умолчанию.
+        Одиночные и sell-сигналы получают выбранный в приложении размер сделки.
 
         :param recs: Список рекомендаций от SignalCombiner.
         :param market_data: Словарь {symbol: DataFrame} из текущего скана.
         :return: Рекомендации с добавленным полем "alloc_fraction".
         """
+        share = self._get_trade_share()
         buy_syms = [r["symbol"] for r in recs if r.get("action") == "buy"]
 
         if len(buy_syms) < 2:
             for r in recs:
-                r.setdefault("alloc_fraction", Config.RISK_PER_TRADE)
+                r.setdefault("alloc_fraction", share)
             return recs
 
         returns_list = []
@@ -129,11 +132,11 @@ class CycleRunner:
         for r in recs:
             sym = r.get("symbol", "")
             if r.get("action") == "buy" and sym in weights:
-                # Cap at RISK_PER_TRADE * 3 so a single optimizer weight
+                # Cap at 3x the chosen trade share so a single optimizer weight
                 # can't dwarf the position-size guard in OrderExecutor.
-                r["alloc_fraction"] = min(weights[sym], Config.RISK_PER_TRADE * 3)
+                r["alloc_fraction"] = min(weights[sym], share * 3)
             else:
-                r.setdefault("alloc_fraction", Config.RISK_PER_TRADE)
+                r.setdefault("alloc_fraction", share)
         return recs
 
     # ── Telegram notifications ────────────────────────────────────────────────

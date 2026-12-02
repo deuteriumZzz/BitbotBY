@@ -12,19 +12,32 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import (
+    Any,
+    AsyncIterator,
+    Collection,
+    Dict,
+    List,
+    Mapping,
+    NamedTuple,
+    Optional,
+    Tuple,
+)
 
 import pandas as pd
 
 from bitbot.adapters.exchange.bybit import BybitAPI
+from bitbot.config.runtime.active import coin_pick
+from bitbot.config.runtime.presets import CoinPick
 from bitbot.config.settings import (
     JUNK_BASES,
     JUNK_PREFIXES,
-    MEME_COIN_BASES,
-    STABLECOIN_BASES,
+    NON_CRYPTO_TYPES,
     Config,
 )
+from bitbot.market import coin_classes
 from bitbot.market.data_loader import DataLoader
 from bitbot.market.data_quality import (
     UNAVAILABLE,
@@ -33,9 +46,67 @@ from bitbot.market.data_quality import (
     make_snapshot_id,
 )
 
+logger = logging.getLogger(__name__)
+
 # SMA-50 is the slowest indicator — need at least this many bars before
 # calculate_technical_indicators() produces meaningful (non-zero) values.
 _MIN_INDICATOR_ROWS = 50
+
+
+class CoinStat(NamedTuple):
+    symbol: str
+    volume: float  # $ за сутки
+    range_pct: float  # от низа до верха суток, %; 0 — биржа не дала
+
+
+PROFILES = ("bluechip", "altcoin", "meme")
+
+
+def sort_coins(
+    tickers: Mapping[str, Any], markets: Any, blue_n: int
+) -> Dict[str, List[CoinStat]]:
+    """Все монеты биржи по профилям, каждая ровно в одном; внутри — по убыванию оборота."""
+    classes = coin_classes.load()
+    best: Dict[str, CoinStat] = {}
+    for sym, t in tickers.items():
+        if "/USDT" not in sym or "-" in sym:
+            # «-» — срочный контракт (BTC/USDT:USDT-261225) почти без оборота:
+            # под тем же именем он затирал бессрочный, и BTC уходил в конец.
+            continue
+        base_sym = sym.split(":")[0]
+        base = base_sym.split("/")[0]
+        if classes.is_skipped(base) or base in JUNK_BASES:
+            continue
+        if base.startswith(JUNK_PREFIXES) and not classes.is_meme(base):
+            continue
+        if isinstance(markets, dict):
+            info = (markets.get(sym) or {}).get("info") or {}
+            if info.get("symbolType") in NON_CRYPTO_TYPES:
+                continue  # акции, фонды, сырьё, валюты
+        high, low = float(t.get("high") or 0.0), float(t.get("low") or 0.0)
+        stat = CoinStat(
+            base_sym,
+            float(t.get("quoteVolume") or 0.0),
+            (high / low - 1.0) * 100 if low > 0 else 0.0,
+        )
+        known = best.get(base_sym)
+        if known is None or stat.volume > known.volume:
+            best[base_sym] = stat
+
+    def base_of(c: CoinStat) -> str:
+        return c.symbol.split("/")[0]
+
+    by_volume = sorted(best.values(), key=lambda c: c.volume, reverse=True)
+    memes = [c for c in by_volume if classes.is_meme(base_of(c))]
+    rest = [c for c in by_volume if not classes.is_meme(base_of(c))]
+    # сортировка устойчива: без капитализации порядок остаётся по обороту
+    biggest = sorted(rest, key=lambda c: classes.cap(base_of(c)), reverse=True)
+    blue = {c.symbol for c in biggest[:blue_n]}
+    return {
+        "bluechip": [c for c in rest if c.symbol in blue],
+        "altcoin": [c for c in rest if c.symbol not in blue],
+        "meme": memes,
+    }
 
 
 class MarketScanner:
@@ -63,110 +134,66 @@ class MarketScanner:
         """Начало цикла: забываем статусы прошлого цикла."""
         self.quality = {}
 
+    def _pick(self, profile: str) -> CoinPick:
+        rc = self._rc
+        return rc.get_coin_pick(profile) if rc is not None else coin_pick(profile)
+
+    async def board(self, blue_n: Optional[int] = None) -> Dict[str, List[CoinStat]]:
+        """Рынок сейчас, разложенный по профилям без повторов.
+
+        :param blue_n: Сколько крупнейших монет считать блючипами (по умолчанию — как
+            выбрано у блючипов): альткоины начинаются сразу за ними.
+        """
+        rc = self._rc
+        market_type = rc.get_market_type() if rc is not None else Config.MARKET_TYPE
+        params = {"category": "linear"} if market_type == "linear" else {}
+        try:
+            tickers = await self.api.exchange.fetch_tickers(params=params)
+        except Exception as e:
+            self.logger.error("fetch_tickers failed: %s", e)
+            raise
+        markets = getattr(self.api.exchange, "markets", None)
+        return sort_coins(tickers, markets, blue_n or self._pick("bluechip").n)
+
     async def get_top_symbols(
         self,
         n: int = 20,
-        forced: set | None = None,
-        excluded: set | None = None,
-        bluechip_bases: frozenset | None = None,
-        altcoin_exclude_bases: frozenset | None = None,
+        forced: Collection[str] = (),
+        excluded: Collection[str] = (),
         buffer: int = 0,
-        force_non_meme: bool = False,
+        profile: Optional[str] = None,
     ) -> List[str]:
         """
-        Возвращает топ-(N+buffer) кандидатов /USDT по объёму за 24ч.
+        Топ-(N+buffer) монет профиля по обороту за 24ч, в формате 'BTC/USDT'.
 
-        По умолчанию buffer=n (100% запас): для n=20 берём 40 кандидатов,
-        для n=100 берём 200. Один сетевой вызов покрывает практически любой
-        процент провалов при загрузке OHLCV.
-        _scan_and_update_correlations обрезает итог до n в порядке объёма.
+        По умолчанию buffer=n (100% запас): один сетевой вызов покрывает практически
+        любой процент провалов при загрузке свечей; _scan_and_update_correlations
+        обрезает итог до n.
 
-        :param n: Целевое количество монет после загрузки данных.
-        :param buffer: Запас сверх n. 0 = использовать n (двойной пул).
-        :param forced: Символы, всегда добавляемые в список (через /add).
-        :param excluded: Символы, исключённые из сканирования (через /remove).
-        :param bluechip_bases: Если задан — вернуть только монеты из этого набора.
-        :param altcoin_exclude_bases: Если задан — исключить эти базы (altcoin сезон).
-        :param force_non_meme: Игнорировать текущий активный профиль и считать
-            мем-фильтр как для bluechip/altcoin (исключить MEME_COIN_BASES).
-            Нужно для снапшота "текущий топ по объёму" из meme-профиля —
-            иначе is_meme берётся из активного профиля (meme) и мем-коины
-            случайно остаются в списке на исключение вместо включения.
-        :return: До (N+buffer) монет в формате ccxt ('BTC/USDT'), в порядке объёма.
+        :param forced: Всегда в списке и первыми: иначе обрезка до n их выбросит.
+        :param excluded: Монеты, которых в списке не будет.
+        :param profile: Чьи монеты и пределы; по умолчанию — торгующего профиля.
         """
-        forced = forced or set()
-        excluded = excluded or set()
-        try:
-            _market_type = (
-                self._rc.get_market_type()
-                if self._rc is not None
-                else Config.MARKET_TYPE
-            )
-            params = {"category": "linear"} if _market_type == "linear" else {}
-            tickers = await self.api.exchange.fetch_tickers(params=params)
-            usdt: dict = {}
-            for sym, t in tickers.items():
-                if "/USDT" not in sym:
-                    continue
-                base_sym = sym.split(":")[0]
-                base = base_sym.split("/")[0]
-                if base in STABLECOIN_BASES:
-                    continue
-                if base in JUNK_BASES:
-                    continue
-                is_meme = not force_non_meme and (
-                    self._rc is not None and self._rc.get_market_profile() == "meme"
-                )
-                if not is_meme and base in MEME_COIN_BASES:
-                    continue
-                if any(base.startswith(p) for p in JUNK_PREFIXES):
-                    continue
-                if base_sym in excluded:
-                    continue
-                # Сезонная фильтрация ДО обрезки по N — гарантирует нужное число монет
-                if bluechip_bases is not None and base not in bluechip_bases:
-                    continue
-                if altcoin_exclude_bases is not None and base in altcoin_exclude_bases:
-                    continue
-                qv = t.get("quoteVolume") or 0
-                if qv <= 0:
-                    continue
-                min_vol = (
-                    self._rc.get_min_volume_usdt()
-                    if self._rc is not None
-                    else Config.MIN_VOLUME_USDT
-                )
-                max_vol = (
-                    self._rc.get_max_volume_usdt()
-                    if self._rc is not None
-                    else Config.MAX_VOLUME_USDT
-                )
-                if qv < min_vol:
-                    continue
-                if max_vol > 0 and qv > max_vol and base not in MEME_COIN_BASES:
-                    continue
-                usdt[base_sym] = t
-
-            ranked = sorted(
-                usdt.items(),
-                key=lambda x: x[1].get("quoteVolume", 0),
-                reverse=True,
-            )
-            fetch_n = n + (buffer if buffer > 0 else n)
-            symbols = [sym for sym, _ in ranked[:fetch_n]]
-
-            # Forced символы добавляются поверх топа если их там нет
-            for sym in forced:
-                if sym not in symbols:
-                    symbols.append(sym)
-
-            self.logger.info(
-                "Top %d by volume: %s...", len(symbols), ", ".join(symbols[:5])
-            )
-            return symbols
-        except Exception as e:
-            self.logger.error("fetch_tickers failed: %s", e)
-            return Config.SYMBOLS[:n]
+        if profile is None:
+            profile = self._rc.get_market_profile() if self._rc is not None else ""
+        board, pick = await self.board(), self._pick(profile)
+        # профиль не выбран — всё, кроме мемов
+        mine = board.get(profile)
+        if mine is None:
+            mine = sorted(board["bluechip"] + board["altcoin"], key=lambda c: -c.volume)
+        first = sorted(set(forced) - set(excluded))
+        ranked = [
+            c.symbol
+            for c in mine
+            if pick.fits(c.volume, c.range_pct)
+            and c.symbol not in excluded
+            and c.symbol not in first
+        ]
+        symbols = first + ranked[: n + (buffer if buffer > 0 else n)]
+        self.logger.info(
+            "Top %d by volume: %s...", len(symbols), ", ".join(symbols[:5])
+        )
+        return symbols
 
     async def _fetch_one(
         self,
@@ -394,3 +421,81 @@ class MarketScanner:
         except Exception:
             pass
         return None
+
+
+async def select_symbols(
+    scanner: MarketScanner,
+    profile: str,
+    n: int,
+    forced: Collection[str] = (),
+    excluded: Collection[str] = (),
+) -> Tuple[List[str], Dict[str, Any]]:
+    """Монеты профиля и параметры добора — один отбор для торговли и обучения.
+
+    Модель профиля должна учиться на тех же монетах, которыми профиль торгует. Какая монета
+    чья — `coin_classes`; `forced` и `excluded` — списки владельца.
+    """
+    symbols = await scanner.get_top_symbols(
+        n=n, forced=forced, excluded=excluded, profile=profile
+    )
+    return symbols, {"profile": profile}
+
+
+class ProfileView:
+    """Настройки отбора монет заданного профиля — для обучения в отдельном процессе.
+
+    Профиль, который учат, не обязан быть тем, что сейчас торгует, поэтому рынок и
+    отбор берутся из окружения процесса, а не из живых настроек бота.
+    """
+
+    def __init__(self, profile: str) -> None:
+        self._profile = profile
+
+    def get_market_profile(self) -> str:
+        return self._profile
+
+    def get_market_type(self) -> str:
+        return Config.MARKET_TYPE
+
+    def get_coin_pick(self, profile: str = "") -> CoinPick:
+        return coin_pick(profile or self._profile)
+
+
+ATTEMPTS = 4
+
+
+@asynccontextmanager
+async def profile_market(
+    profile: str, top_n: int
+) -> AsyncIterator[Tuple[DataLoader, List[str]]]:
+    """Загрузчик свечей и монеты профиля — для обучения и бэктеста в отдельном процессе."""
+    # Свечи и список монет публичные — ключ не нужен. С ключом истёкший или
+    # отозванный ключ ронял обучение на авторизации (бот при этом торгует дальше).
+    for attempt in range(1, ATTEMPTS + 1):
+        api, loader = BybitAPI(), DataLoader()
+        try:
+            await api.initialize(api_key="", api_secret="")
+            await loader.initialize(api_key="", api_secret="")
+            scanner = MarketScanner(api, loader, rc=ProfileView(profile))
+            scan_n = max(coin_pick(profile).n, top_n)
+            symbols, _ = await select_symbols(scanner, profile, scan_n)
+            break
+        except Exception as exc:  # разовый обрыв связи не должен ронять задачу
+            await _close_all(api, loader)
+            if attempt == ATTEMPTS:
+                raise
+            logger.warning("Список монет не получен (%s) — повтор", exc)
+            await asyncio.sleep(5 * attempt)
+    logger.info("Профиль %s: монеты %s…", profile or "—", ", ".join(symbols[:8]))
+    try:
+        yield loader, symbols
+    finally:
+        await _close_all(api, loader)
+
+
+async def _close_all(*clients: Any) -> None:
+    for client in clients:
+        try:
+            await client.close()
+        except Exception as exc:
+            logger.debug("close failed: %s", exc)

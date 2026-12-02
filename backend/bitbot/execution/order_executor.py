@@ -23,16 +23,21 @@ import asyncio
 import datetime
 import logging
 import time
-from typing import TYPE_CHECKING, Any, Callable, Dict, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, Optional, Tuple
 
 import pandas as pd
 
 from bitbot.config.constants import KELLY_MIN_TRADES, TRADE_HISTORY_LOOKBACK
-from bitbot.config.runtime import confirm_policy
+from bitbot.config.runtime import (
+    active_market_type,
+    active_profile,
+    confirm_policy,
+)
 from bitbot.config.settings import Config
 from bitbot.domain.order_states import Placed
 from bitbot.domain.types import PositionRecord, is_trusted
 from bitbot.market.market_impact import estimate_from_df as _ac_impact
+from bitbot.risk.stress import margin, portfolio_stress
 
 if TYPE_CHECKING:
     from bitbot.adapters.exchange.bybit import BybitAPI
@@ -168,20 +173,81 @@ class OrderExecutor:
         self._peak_balance: float = 0.0
         # Почему не открыли — для сделок по доверенным каналам (trusted_trader).
         self.last_reject: Dict[str, str] = {}
+        # Не закроет ли сделку сразу же правило выхода (ставит бот).
+        self.entry_conflict: "Callable[[str, str], str] | None" = None
+        # Мета-модель, прошедшая проверку (ставит бот); None — ещё не готова.
+        self.meta_gate: Any = None
+        self.last_meta: Dict[str, Dict[str, Any]] = {}
 
-    def configure_risk(
-        self,
-        max_positions: int | None = None,
-        risk_per_trade: float | None = None,
-        drawdown_scale_enabled: bool | None = None,
-    ) -> None:
-        """Обновляет параметры риска из RuntimeConfig во время работы."""
-        if max_positions is not None:
-            self._risk_manager.max_positions = max_positions
-        if risk_per_trade is not None:
-            self._risk_manager.risk_per_trade = risk_per_trade
-        if drawdown_scale_enabled is not None:
-            self._risk_manager.drawdown_scale_enabled = drawdown_scale_enabled
+    def _live(self, getter: str, default: Any) -> Any:
+        """Значение, выбранное в приложении, а не то, с которым бот запустился.
+
+        Раньше объём считался по Config.RISK_PER_TRADE: ползунок, кнопки и пресеты
+        риска сохранялись, но на размер сделки не влияли.
+        """
+        rc = getattr(self, "_runtime_config", None)
+        try:
+            value = getattr(rc, getter)()
+        except Exception:
+            return default
+        return value if isinstance(value, (bool, int, float, str)) else default
+
+    def _is_excluded(self, sym: str) -> bool:
+        """«Исключить» значит «никогда»: и для сделок по постам каналов, мимо скана."""
+        try:
+            listed = self._runtime_config.get_excluded_symbols()  # type: ignore[union-attr]
+        except Exception:
+            return False
+        return isinstance(listed, (set, frozenset)) and sym in listed
+
+    def _hot(self, key: str, default: float) -> float:
+        """Переключатель из приложения, который меняется без перезапуска."""
+        try:
+            value = self._runtime_config.hot(key)  # type: ignore[union-attr]
+        except Exception:
+            return default
+        return float(value) if isinstance(value, (bool, int, float)) else default
+
+    def _capital_share(self) -> float:
+        """Какой долей счёта бот распоряжается: в Live можно начать с малой."""
+        if Config.PAPER_TRADING:
+            return 1.0
+        return min(max(self._hot("LIVE_CAPITAL_SHARE", 1.0), 0.0), 1.0)
+
+    @staticmethod
+    def _sac_size(top: Dict[str, Any]) -> float:
+        """Нейросеть решает и размер: «держать 60%» — сделка в 0.6 обычной."""
+        size = float(top.get("sac_size") or 1.0)
+        return min(max(size, 0.0), 1.0)
+
+    def _meta_verdict(self, sym: str, top: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Шанс сделки по истории похожих решений; None — мета-модель не готова."""
+        self.last_meta.pop(sym, None)
+        gate = self.meta_gate
+        if gate is None or not gate.usable:
+            return None
+        try:
+            self.last_meta[sym] = gate.check(top)
+        except Exception as exc:  # наблюдение не должно ломать вход
+            logger.warning("Meta gate failed for %s: %s", sym, exc)
+        return self.last_meta.get(sym)
+
+    def _stress_after(
+        self, sym: str, side: str, quantity: float, entry: float, balance: float
+    ) -> Tuple[float, float]:
+        """Худший убыток портфеля при BTC ±20%: (сейчас, вместе с новой сделкой), доли."""
+        held = {
+            s: dict(p)
+            for s, p in self._get_monitored().items()
+            if s != sym and p is not None
+        }
+        equity = balance + margin(held)
+        new = {**held, sym: {"side": side, "qty": quantity, "entry": entry}}
+        ret = self._corr_filter.returns
+        return (
+            portfolio_stress(held, equity, ret)["loss_pct"],
+            portfolio_stress(new, equity, ret)["loss_pct"],
+        )
 
     def _stage(self, sym: str, stage: str, reason: str = "") -> None:
         """Событие радара для приложения: этап «Проверки» и причина отказа."""
@@ -236,6 +302,10 @@ class OrderExecutor:
             logger.debug("Spot mode: sell-as-entry ignored for %s (no shorting)", sym)
             return
         self._stage(sym, "guards")
+        if self._is_excluded(sym):
+            logger.info("%s is in the owner's exclude list, skipping", sym)
+            self._stage(sym, "rejected", "монета в вашем списке исключённых")
+            return
         self._api.sync_market_type()
 
         # УЛУЧШЕНИЕ 4: фильтр по времени суток (UTC)
@@ -359,7 +429,31 @@ class OrderExecutor:
                     Config.LIVE_ALPHA_KILL_EV_THRESHOLD,
                     _market_type,
                 )
-                self._stage(sym, "rejected", "стратегия отключена kill-switch")
+                self._stage(
+                    sym, "rejected", "стратегия отключена: последние сделки в минусе"
+                )
+                return
+
+            # Сделки по каналам правила выхода не закрывают — их не касается и вход.
+            if self.entry_conflict is not None and not trusted:
+                conflict = self.entry_conflict(sym, action)
+                if conflict:
+                    self._stage(sym, "rejected", conflict)
+                    return
+
+            meta = None if trusted else self._meta_verdict(sym, top)
+            if (
+                meta is not None
+                and not meta["allow"]
+                and not guards_off
+                and self._hot("META_GATE", 0.0)
+            ):
+                self._stage(
+                    sym,
+                    "rejected",
+                    f"похожие сделки окупаются редко: шанс {meta['p']:.0%}, "
+                    f"нужно {meta['need']:.0%}",
+                )
                 return
 
             _rc = getattr(self, "_runtime_config", None)
@@ -450,10 +544,14 @@ class OrderExecutor:
                     self._stage(sym, "rejected", "неверный тейк-профит")
                     return
 
+            share = self._capital_share()
             if trusted:
-                quantity = float(top["quantity"])  # свой риск на сделку
+                quantity = float(top["quantity"]) * share  # свой риск на сделку
             else:
-                quantity = self._size_position(top, balance, live_wr, live_n, entry)
+                quantity = self._size_position(
+                    top, balance * share, live_wr, live_n, entry
+                )
+                quantity *= self._sac_size(top)
                 # УЛУЧШЕНИЕ 6: масштабирование при просадке от пика баланса
                 scale = self._drawdown_scale(balance)
                 if scale < 1.0:
@@ -472,7 +570,9 @@ class OrderExecutor:
                     if s != sym and p is not None
                 )
                 proposed_notional = quantity * entry
-                headroom = Config.MAX_PORTFOLIO_EXPOSURE * balance - current_notional
+                headroom = (
+                    Config.MAX_PORTFOLIO_EXPOSURE * balance * share - current_notional
+                )
                 if headroom <= 0:
                     logger.warning(
                         "Portfolio exposure cap reached (%.2fx balance, current="
@@ -497,6 +597,21 @@ class OrderExecutor:
                     )
                     quantity = scaled_qty
 
+            stress_limit = self._hot("STRESS_LIMIT", 0.0)
+            if stress_limit > 0 and not guards_off:
+                now_pct, after_pct = self._stress_after(
+                    sym, action, quantity, entry, balance
+                )
+                # Сделка, которая уменьшает убыток при обвале, проходит всегда.
+                if after_pct > stress_limit and after_pct > now_pct:
+                    self._stage(
+                        sym,
+                        "rejected",
+                        f"при обвале рынка счёт потерял бы {after_pct:.0%}, "
+                        f"предел {stress_limit:.0%}",
+                    )
+                    return
+
             # Almgren-Chriss market impact: shift effective entry price for large
             # orders relative to ADV.
             df = market_data.get(sym)
@@ -506,7 +621,11 @@ class OrderExecutor:
                     sym,
                 )
             elif not df.empty:
-                impact = _ac_impact(df, quantity * entry, Config.TIMEFRAME)
+                impact = _ac_impact(
+                    df,
+                    quantity * entry,
+                    self._live("get_timeframe", Config.TIMEFRAME),
+                )
                 entry = (
                     entry * (1.0 + impact)
                     if action == "buy"
@@ -681,6 +800,10 @@ class OrderExecutor:
                 "side": action,
                 "atr": top.get("atr", 0.0),
                 "snap": top.get("_snap"),
+                # Профиль и рынок входа: к закрытию их могли переключить, а опыт
+                # сделки должен попасть в обучение своей модели.
+                "profile": active_profile(),
+                "market_type": active_market_type(),
                 "balance_at_entry": balance,
                 "lev": pos_lev,
                 "peak_price": entry,
@@ -693,6 +816,10 @@ class OrderExecutor:
                 "reasoning": str(top.get("reasoning") or "")[:500],
                 "opened_at": time.time(),
             }
+            if top.get("sac_size"):
+                pos["sac_full_qty"] = quantity / self._sac_size(top)
+                if strategy == "sac":
+                    pos["trailing"] = False  # выходит сама; трейлинга она не знала
             if top.get("decision_id"):
                 pos["decision_id"] = top["decision_id"]  # связь с Ledger → исход сделки
             if top.get("trace"):
@@ -711,7 +838,8 @@ class OrderExecutor:
             await self._telegram.notify(
                 f"Opened *{sym}*\n"
                 f"{action.upper()} {quantity:.6f} @ ${entry:.4f}\n"
-                f"SL: ${sl_price:.4f}  TP: ${tp_price:.4f}"
+                f"SL: ${sl_price:.4f}  TP: "
+                + (f"${tp_price:.4f}" if tp_price else "нет, выход решает нейросеть")
                 + (
                     "\n⚠️ Биржевой SL не выставлен — позицию защищает только "
                     "мониторинг бота"
@@ -779,12 +907,17 @@ class OrderExecutor:
                     Config.MAX_SPREAD_PCT,
                 )
                 return False
-            if volume_usdt < Config.MIN_VOLUME_USDT:
+            # Порог задаёт профиль монет: у мемкоинов он ниже. Ноль — у профиля своего
+            # порога нет (блючипы и так самые крупные): действует общий.
+            min_volume = (
+                float(self._live("get_min_volume_usdt", 0.0)) or Config.MIN_VOLUME_USDT
+            )
+            if volume_usdt < min_volume:
                 logger.info(
                     "Liquidity filter: %s volume=$%.0f < $%.0f — skip",
                     sym,
                     volume_usdt,
-                    Config.MIN_VOLUME_USDT,
+                    min_volume,
                 )
                 return False
             return True
@@ -802,7 +935,9 @@ class OrderExecutor:
         Пик обновляется каждый раз когда баланс растёт.
         """
         try:
-            enabled = bool(Config.DRAWDOWN_SCALE_ENABLED)
+            enabled = bool(
+                self._live("get_drawdown_scale_enabled", Config.DRAWDOWN_SCALE_ENABLED)
+            )
             threshold = float(Config.DRAWDOWN_SCALE_THRESHOLD)
             factor = float(Config.DRAWDOWN_SCALE_FACTOR)
         except (TypeError, ValueError):
@@ -847,7 +982,8 @@ class OrderExecutor:
         :param entry: Цена входа.
         :return: Размер позиции в единицах базового актива.
         """
-        alloc_fraction = top.get("alloc_fraction", Config.RISK_PER_TRADE)
+        share = float(self._live("get_risk_per_trade", Config.RISK_PER_TRADE))
+        alloc_fraction = top.get("alloc_fraction", share)
         portfolio_qty = balance * alloc_fraction / entry
 
         stop_loss = top.get("stop_loss", 0.0)
@@ -878,7 +1014,7 @@ class OrderExecutor:
         else:
             # Fewer than 10 trades: Kelly estimate unreliable, fall back to
             # a conservative fixed fraction to limit exposure during warm-up.
-            conservative_qty = balance * Config.RISK_PER_TRADE / entry
+            conservative_qty = balance * share / entry
             quantity = min(portfolio_qty, conservative_qty)
             logger.info(
                 "Sizing (early trades %d/10): conservative cap=%.6f final=%.6f",
@@ -887,4 +1023,5 @@ class OrderExecutor:
                 quantity,
             )
 
-        return float(quantity)
+        # Потолок из «Риска»: ни один расчёт не открывает позицию крупнее этой доли.
+        return float(min(quantity, balance * Config.MAX_POSITION_SIZE / entry))

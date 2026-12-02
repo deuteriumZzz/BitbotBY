@@ -8,8 +8,10 @@ from typing import Tuple
 
 from bitbot.config.registry.model import (
     _G_MON,
+    _G_OPS,
     _G_SERVER,
     Setting,
+    _hot,
     _hours_ok,
     _opts,
     _rc,
@@ -18,7 +20,73 @@ from bitbot.config.registry.model import (
 logger = logging.getLogger(__name__)
 
 
+def _switch(key: str, label: str, hint: str) -> Setting:
+    """Выключатель из flags.SWITCHES: бот подхватывает за пару секунд."""
+    return Setting(key, _G_OPS, label, "bool", True, hint=hint, **_hot(key))
+
+
 SETTINGS: Tuple[Setting, ...] = (
+    Setting(
+        "AUTO_RESUME",
+        _G_OPS,
+        "Продолжать после сбоя",
+        "bool",
+        False,
+        hint="Бот упал и поднялся сам: включено — торгует дальше, выключено — ждёт кнопки "
+        "«Запустить». Упал больше трёх раз за час — ждёт в любом случае. После "
+        "включения компьютера или сервера бот ждёт кнопки всегда.",
+        **_hot("AUTO_RESUME"),
+    ),
+    _switch(
+        "DATA_QUALITY_GATE",
+        "Нет сделок по плохим данным",
+        "Свечи монеты устарели, битые или с дырами — по ней не входим.",
+    ),
+    _switch(
+        "DB_BACKUP_ENABLED",
+        "Копия базы сделок",
+        "Проверенная копия раз в сутки и при запуске бота, хранятся последние 7.",
+    ),
+    _switch(
+        "WS_SHADOW_ENABLED",
+        "Второй поток цен",
+        "Живой поток Bybit рядом с обычными запросами: сверяет цены. На сделки не влияет.",
+    ),
+    _switch(
+        "RISK_GATE_SHADOW",
+        "Вторая проверка риска",
+        "Пишет в журнал, пропустил бы сделку единый контроль риска. Сделки не блокирует.",
+    ),
+    _switch(
+        "AI_SANITIZE_PROMPT",
+        "Очистка новостей для AI",
+        "Убирает из заголовков скрытые команды, чтобы новость не управляла AI.",
+    ),
+    _switch(
+        "AI_STRICT_VALIDATION",
+        "Строгая проверка ответов AI",
+        "Ответ с выдуманной ценой или стопом не с той стороны отбрасывается.",
+    ),
+    _switch(
+        "AI_RAG_CONTEXT",
+        "Память решений для AI",
+        "В запрос к AI добавляется, чем кончились похожие решения бота.",
+    ),
+    _switch(
+        "FUNDING_IN_PNL",
+        "Плата за удержание в итоге сделки",
+        "Выплаты funding по фьючерсам входят в результат сделки.",
+    ),
+    Setting(
+        "TELEGRAM_NOTIFY",
+        _G_MON,
+        "Присылать уведомления",
+        "bool",
+        True,
+        hint="Выключено — бот не пишет в Telegram совсем, тревоги тоже. Остаются вход, "
+        "приглашения и вопрос о сделке, если вы подтверждаете сделки вручную.",
+        **_hot("TELEGRAM_NOTIFY"),
+    ),
     Setting(
         "QUIET_HOURS",
         _G_MON,

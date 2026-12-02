@@ -33,7 +33,7 @@ _KIND_RU = {
 
 
 def _fmt(value: Optional[float]) -> str:
-    return "—" if value is None else f"{value:.2f}"
+    return "—" if value is None else f"{value:.0%}"
 
 
 def explain_decision(d: Dict[str, Any]) -> str:

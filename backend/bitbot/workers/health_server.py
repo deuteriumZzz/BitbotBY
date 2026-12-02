@@ -103,6 +103,7 @@ def publish_candle_check(results: Dict[str, Dict[str, Any]]) -> None:
 
 
 _bot: "TradingBot | None" = None
+_server_task: "asyncio.Task[None] | None" = None
 app = FastAPI(docs_url=None, redoc_url=None, title="BitbotBY health")
 
 
@@ -181,8 +182,12 @@ async def start_health_server(bot: "TradingBot", port: int = 8080) -> None:
     :param bot: Экземпляр TradingBot (ссылка сохраняется в модуле).
     :param port: Порт (по умолчанию 8080).
     """
-    global _bot
+    global _bot, _server_task
     _bot = bot
+    # Супервизор поднял нового бота в том же процессе: сервер уже слушает порт. Второй
+    # на том же порту завершал весь процесс (uvicorn делает sys.exit).
+    if _server_task is not None and not _server_task.done():
+        return
 
     config = uvicorn.Config(
         app,

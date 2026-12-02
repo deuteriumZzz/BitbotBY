@@ -23,6 +23,9 @@ class Model:
     # помечены, и рекомендованными не бывают.
     strong: bool = True
     recommended: bool = False
+    # Место в линейке поставщика: fast — быстрая и дешёвая, mid — золотая середина,
+    # smart — самая сильная, но дольше думает. Это их позиционирование, не наш замер.
+    tier: str = "mid"
 
 
 @dataclass(frozen=True)
@@ -66,8 +69,14 @@ class Provider:
         return (value or self.base_url).rstrip("/")
 
 
-def _m(id_: str, free: bool = True, strong: bool = True, rec: bool = False) -> Model:
-    return Model(id_, free, strong, rec)
+def _m(
+    id_: str,
+    free: bool = True,
+    strong: bool = True,
+    rec: bool = False,
+    tier: str = "mid",
+) -> Model:
+    return Model(id_, free, strong, rec, tier)
 
 
 # Порядок = порядок цепочки по умолчанию: щедрые бесплатные с сильными
@@ -80,9 +89,9 @@ PROVIDERS: Tuple[Provider, ...] = (
         "groq",
         "Groq",
         (
-            _m("openai/gpt-oss-120b", rec=True),
+            _m("openai/gpt-oss-120b", rec=True, tier="smart"),
             _m("meta-llama/llama-4-maverick-17b-128e-instruct"),
-            _m("openai/gpt-oss-20b"),
+            _m("openai/gpt-oss-20b", tier="fast"),
         ),
         "https://api.groq.com/openai/v1",
         "GROQ_API_KEY",
@@ -96,9 +105,9 @@ PROVIDERS: Tuple[Provider, ...] = (
         (
             _m("gemini-flash-latest", rec=True),
             _m("gemini-3.6-flash"),
-            _m("gemini-3.5-flash-lite"),
+            _m("gemini-3.5-flash-lite", tier="fast"),
             _m("gemini-2.5-flash"),
-            _m("gemini-pro-latest", free=False),
+            _m("gemini-pro-latest", free=False, tier="smart"),
         ),
         "https://generativelanguage.googleapis.com/v1beta/openai",
         "GEMINI_API_KEY",
@@ -111,7 +120,10 @@ PROVIDERS: Tuple[Provider, ...] = (
     Provider(
         "deepseek",
         "DeepSeek",
-        (_m("deepseek-flash", False, rec=True), _m("deepseek-v4-pro", False)),
+        (
+            _m("deepseek-flash", False, rec=True, tier="fast"),
+            _m("deepseek-v4-pro", False, tier="smart"),
+        ),
         "https://api.deepseek.com",
         "DEEPSEEK_API_KEY",
         "DEEPSEEK_MODEL",
@@ -125,8 +137,8 @@ PROVIDERS: Tuple[Provider, ...] = (
         "OpenAI",
         (
             _m("gpt-5-mini", False, rec=True),
-            _m("gpt-5", False),
-            _m("gpt-4o-mini", False),
+            _m("gpt-5", False, tier="smart"),
+            _m("gpt-4o-mini", False, tier="fast"),
         ),
         "https://api.openai.com/v1",
         "OPENAI_API_KEY",
@@ -139,9 +151,9 @@ PROVIDERS: Tuple[Provider, ...] = (
         "anthropic",
         "Claude",
         (
-            _m("claude-haiku-5-5", False, rec=True),
+            _m("claude-haiku-5-5", False, rec=True, tier="fast"),
             _m("claude-sonnet-5-5", False),
-            _m("claude-opus-5-5", False),
+            _m("claude-opus-5-5", False, tier="smart"),
         ),
         key_env="ANTHROPIC_API_KEY",
         model_env="AI_MODEL",

@@ -491,6 +491,7 @@ def public_view() -> List[Dict[str, Any]]:
                 "status": meta.get("status", "unchecked" if any_set else "unset"),
                 "message": meta.get("message", ""),
                 "checked_at": meta.get("checked_at"),
+                "facts": meta.get("facts"),
                 **(
                     {
                         "accounts": x_accounts_public(
@@ -555,6 +556,7 @@ def save(
     status: str,
     message: str,
     source: str,
+    facts: Optional[Dict[str, Any]] = None,
 ) -> None:
     f = _fernet()
     raw = _load_raw()
@@ -566,6 +568,7 @@ def save(
         "status": status,
         "message": message,
         "checked_at": int(time.time()),
+        **({"facts": facts} if facts else {}),
     }
     _save_raw(raw)
     audit.info(
@@ -681,7 +684,23 @@ def bybit_permissions_result(info: Dict[str, Any]) -> Result:
     return "ok", "Ключ работает: чтение ✓ торговля ✓ вывод средств выключен ✓." + note
 
 
-async def _check_bybit(values: Dict[str, str], testnet: bool) -> Result:
+def bybit_facts(info: Dict[str, Any]) -> Dict[str, Any]:
+    """Что о ключе показать в кабинете: вывод, торговля, привязка к IP, срок."""
+    perms = info.get("permissions") or {}
+    ips = info.get("ips") or []
+    until = str(info.get("expiredAt") or "")[:10]
+    return {
+        "withdraw": "Withdraw" in (perms.get("Wallet") or []),
+        "trade": str(info.get("readOnly")) != "1",
+        "ip_bound": bool(ips) and ips != ["*"],
+        # Без срока Bybit пишет 1970 год.
+        "until": until if until > "2000" else None,
+    }
+
+
+async def _check_bybit(
+    values: Dict[str, str], testnet: bool, facts: Optional[Dict[str, Any]] = None
+) -> Result:
     import ccxt.async_support as ccxt  # noqa: PLC0415
 
     ex = ccxt.bybit(
@@ -691,7 +710,10 @@ async def _check_bybit(values: Dict[str, str], testnet: bool) -> Result:
         ex.set_sandbox_mode(True)
     try:
         resp = await ex.privateGetV5UserQueryApi()
-        return bybit_permissions_result(resp.get("result") or {})
+        info = resp.get("result") or {}
+        if facts is not None:
+            facts.update(bybit_facts(info))
+        return bybit_permissions_result(info)
     except ccxt.AuthenticationError:
         return "bad", "Bybit не принял ключ: проверьте API Key и Secret."
     except ccxt.NetworkError:
@@ -701,9 +723,16 @@ async def _check_bybit(values: Dict[str, str], testnet: bool) -> Result:
 
 
 async def validate(
-    service: Service, values: Dict[str, str], client: Any = None, testnet: bool = False
+    service: Service,
+    values: Dict[str, str],
+    client: Any = None,
+    testnet: bool = False,
+    facts: Optional[Dict[str, Any]] = None,
 ) -> Result:
-    """Проверка у сервиса. values — полный набор полей (новые + уже сохранённые)."""
+    """Проверка у сервиса. values — полный набор полей (новые + уже сохранённые).
+
+    В `facts` складываются подробности о ключе, если сервис их отдаёт (Bybit).
+    """
     missing = [
         f.label for f in service.fields if not f.optional and f.env not in values
     ]
@@ -720,7 +749,7 @@ async def validate(
             return "ok", "Ключи сохранены, вход в Telegram выполнен."
         return "warn", "Ключи сохранены. Нажмите «Войти» — Telegram пришлёт код."
     if service.validator == "bybit":
-        return await _check_bybit(values, testnet)
+        return await _check_bybit(values, testnet, facts)
     import httpx  # noqa: PLC0415
 
     own = client is None

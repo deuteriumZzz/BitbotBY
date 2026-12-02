@@ -1237,6 +1237,7 @@
      "entry": 64770.4,
      "forecaster": "custom",
      "reasoning": "golden [SAC 80%, regime=trending_up]",
+     "sac_size": 0.8,
      "stop_loss": 64453.9,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "BTC/USDT",
@@ -1275,6 +1276,7 @@
      "entry": 64770.4,
      "forecaster": "custom",
      "reasoning": "golden [SAC 80%, regime=ranging]",
+     "sac_size": 0.8,
      "stop_loss": 64453.9,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "BTC/USDT",
@@ -1313,6 +1315,7 @@
      "entry": 64770.4,
      "forecaster": "custom",
      "reasoning": "golden [SAC 80%, regime=trending_up]",
+     "sac_size": 0.8,
      "stop_loss": 64453.9,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "BTC/USDT",
@@ -1351,6 +1354,7 @@
      "entry": 64770.4,
      "forecaster": "custom",
      "reasoning": "golden [SAC 80%, regime=ranging]",
+     "sac_size": 0.8,
      "stop_loss": 64453.9,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "BTC/USDT",
@@ -1389,6 +1393,7 @@
      "entry": 64770.4,
      "forecaster": "custom",
      "reasoning": "golden [SAC 80%, regime=trending_up]",
+     "sac_size": 0.8,
      "stop_loss": 64453.9,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "BTC/USDT",
@@ -1427,6 +1432,7 @@
      "entry": 64770.4,
      "forecaster": "custom",
      "reasoning": "golden [SAC 80%, regime=ranging]",
+     "sac_size": 0.8,
      "stop_loss": 64453.9,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "BTC/USDT",
@@ -1663,6 +1669,7 @@
      "entry": 64770.4,
      "forecaster": "custom",
      "reasoning": "golden [SAC 75%, regime=trending_up]",
+     "sac_size": 0.75,
      "stop_loss": 65086.9,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "BTC/USDT",
@@ -1701,6 +1708,7 @@
      "entry": 64770.4,
      "forecaster": "custom",
      "reasoning": "golden [SAC 75%, regime=ranging]",
+     "sac_size": 0.75,
      "stop_loss": 65086.9,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "BTC/USDT",
@@ -1739,6 +1747,7 @@
      "entry": 64770.4,
      "forecaster": "custom",
      "reasoning": "golden [SAC 75%, regime=trending_up]",
+     "sac_size": 0.75,
      "stop_loss": 65086.9,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "BTC/USDT",
@@ -1777,6 +1786,7 @@
      "entry": 64770.4,
      "forecaster": "custom",
      "reasoning": "golden [SAC 75%, regime=ranging]",
+     "sac_size": 0.75,
      "stop_loss": 65086.9,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "BTC/USDT",
@@ -1815,6 +1825,7 @@
      "entry": 64770.4,
      "forecaster": "custom",
      "reasoning": "golden [SAC 75%, regime=trending_up]",
+     "sac_size": 0.75,
      "stop_loss": 65086.9,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "BTC/USDT",
@@ -1853,6 +1864,7 @@
      "entry": 64770.4,
      "forecaster": "custom",
      "reasoning": "golden [SAC 75%, regime=ranging]",
+     "sac_size": 0.75,
      "stop_loss": 65086.9,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "BTC/USDT",
@@ -1946,11 +1958,12 @@
      ],
      "confidence": 0.8,
      "entry": 64770.4,
-     "reasoning": "SAC 80%, AI silent",
-     "stop_loss": 64533.025,
+     "reasoning": "Нейросеть: держать 80%, AI промолчал",
+     "sac_size": 0.8,
+     "stop_loss": 61531.88,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 65245.15
+     "take_profit": 0.0
     }
    ]
   },
@@ -1974,11 +1987,12 @@
      ],
      "confidence": 0.8,
      "entry": 64770.4,
-     "reasoning": "SAC 80%, AI silent",
-     "stop_loss": 64533.025,
+     "reasoning": "Нейросеть: держать 80%, AI промолчал",
+     "sac_size": 0.8,
+     "stop_loss": 61531.88,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 65245.15
+     "take_profit": 0.0
     }
    ]
   },
@@ -2002,11 +2016,12 @@
      ],
      "confidence": 0.8,
      "entry": 64770.4,
-     "reasoning": "SAC 80%, AI silent",
-     "stop_loss": 64533.025,
+     "reasoning": "Нейросеть: держать 80%, AI промолчал",
+     "sac_size": 0.8,
+     "stop_loss": 61531.88,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 65245.15
+     "take_profit": 0.0
     }
    ]
   },
@@ -2030,11 +2045,12 @@
      ],
      "confidence": 0.8,
      "entry": 64770.4,
-     "reasoning": "SAC 80%, AI silent",
-     "stop_loss": 64533.025,
+     "reasoning": "Нейросеть: держать 80%, AI промолчал",
+     "sac_size": 0.8,
+     "stop_loss": 61531.88,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 65245.15
+     "take_profit": 0.0
     }
    ]
   },
@@ -2058,11 +2074,12 @@
      ],
      "confidence": 0.8,
      "entry": 64770.4,
-     "reasoning": "SAC 80%, AI silent",
-     "stop_loss": 64533.025,
+     "reasoning": "Нейросеть: держать 80%, AI промолчал",
+     "sac_size": 0.8,
+     "stop_loss": 61531.88,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 65245.15
+     "take_profit": 0.0
     }
    ]
   },
@@ -2086,11 +2103,12 @@
      ],
      "confidence": 0.8,
      "entry": 64770.4,
-     "reasoning": "SAC 80%, AI silent",
-     "stop_loss": 64533.025,
+     "reasoning": "Нейросеть: держать 80%, AI промолчал",
+     "sac_size": 0.8,
+     "stop_loss": 61531.88,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 65245.15
+     "take_profit": 0.0
     }
    ]
   },
@@ -2246,11 +2264,12 @@
      ],
      "confidence": 0.8,
      "entry": 64770.4,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 64533.025,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 61531.88,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 65245.15
+     "take_profit": 0.0
     }
    ]
   },
@@ -2274,11 +2293,12 @@
      ],
      "confidence": 0.8,
      "entry": 64770.4,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 64533.025,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 61531.88,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 65245.15
+     "take_profit": 0.0
     }
    ]
   },
@@ -2302,11 +2322,12 @@
      ],
      "confidence": 0.8,
      "entry": 64770.4,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 64533.025,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 61531.88,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 65245.15
+     "take_profit": 0.0
     }
    ]
   },
@@ -2330,11 +2351,12 @@
      ],
      "confidence": 0.8,
      "entry": 64770.4,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 64533.025,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 61531.88,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 65245.15
+     "take_profit": 0.0
     }
    ]
   },
@@ -2358,11 +2380,12 @@
      ],
      "confidence": 0.8,
      "entry": 64770.4,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 64533.025,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 61531.88,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 65245.15
+     "take_profit": 0.0
     }
    ]
   },
@@ -2386,11 +2409,12 @@
      ],
      "confidence": 0.8,
      "entry": 64770.4,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 64533.025,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 61531.88,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 65245.15
+     "take_profit": 0.0
     }
    ]
   },
@@ -2414,11 +2438,12 @@
      ],
      "confidence": 0.75,
      "entry": 64770.4,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 65007.775,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 68008.92,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 64295.65
+     "take_profit": 0.0
     }
    ]
   },
@@ -2442,11 +2467,12 @@
      ],
      "confidence": 0.75,
      "entry": 64770.4,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 65007.775,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 68008.92,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 64295.65
+     "take_profit": 0.0
     }
    ]
   },
@@ -2470,11 +2496,12 @@
      ],
      "confidence": 0.75,
      "entry": 64770.4,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 65007.775,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 68008.92,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 64295.65
+     "take_profit": 0.0
     }
    ]
   },
@@ -2498,11 +2525,12 @@
      ],
      "confidence": 0.75,
      "entry": 64770.4,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 65007.775,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 68008.92,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 64295.65
+     "take_profit": 0.0
     }
    ]
   },
@@ -2526,11 +2554,12 @@
      ],
      "confidence": 0.75,
      "entry": 64770.4,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 65007.775,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 68008.92,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 64295.65
+     "take_profit": 0.0
     }
    ]
   },
@@ -2554,11 +2583,12 @@
      ],
      "confidence": 0.75,
      "entry": 64770.4,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 65007.775,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 68008.92,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 64295.65
+     "take_profit": 0.0
     }
    ]
   },
@@ -2648,11 +2678,12 @@
      ],
      "confidence": 0.8,
      "entry": 64770.4,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 64533.025,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 61531.88,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 65245.15
+     "take_profit": 0.0
     }
    ]
   },
@@ -2676,11 +2707,12 @@
      ],
      "confidence": 0.8,
      "entry": 64770.4,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 64533.025,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 61531.88,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 65245.15
+     "take_profit": 0.0
     }
    ]
   },
@@ -2704,11 +2736,12 @@
      ],
      "confidence": 0.8,
      "entry": 64770.4,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 64533.025,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 61531.88,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 65245.15
+     "take_profit": 0.0
     }
    ]
   },
@@ -2732,11 +2765,12 @@
      ],
      "confidence": 0.8,
      "entry": 64770.4,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 64533.025,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 61531.88,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 65245.15
+     "take_profit": 0.0
     }
    ]
   },
@@ -2760,11 +2794,12 @@
      ],
      "confidence": 0.8,
      "entry": 64770.4,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 64533.025,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 61531.88,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 65245.15
+     "take_profit": 0.0
     }
    ]
   },
@@ -2788,11 +2823,12 @@
      ],
      "confidence": 0.8,
      "entry": 64770.4,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 64533.025,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 61531.88,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 65245.15
+     "take_profit": 0.0
     }
    ]
   },
@@ -2816,11 +2852,12 @@
      ],
      "confidence": 0.75,
      "entry": 64770.4,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 65007.775,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 68008.92,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 64295.65
+     "take_profit": 0.0
     }
    ]
   },
@@ -2844,11 +2881,12 @@
      ],
      "confidence": 0.75,
      "entry": 64770.4,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 65007.775,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 68008.92,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 64295.65
+     "take_profit": 0.0
     }
    ]
   },
@@ -2872,11 +2910,12 @@
      ],
      "confidence": 0.75,
      "entry": 64770.4,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 65007.775,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 68008.92,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 64295.65
+     "take_profit": 0.0
     }
    ]
   },
@@ -2900,11 +2939,12 @@
      ],
      "confidence": 0.75,
      "entry": 64770.4,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 65007.775,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 68008.92,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 64295.65
+     "take_profit": 0.0
     }
    ]
   },
@@ -2928,11 +2968,12 @@
      ],
      "confidence": 0.75,
      "entry": 64770.4,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 65007.775,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 68008.92,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 64295.65
+     "take_profit": 0.0
     }
    ]
   },
@@ -2956,11 +2997,12 @@
      ],
      "confidence": 0.75,
      "entry": 64770.4,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 65007.775,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 68008.92,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 64295.65
+     "take_profit": 0.0
     }
    ]
   },
@@ -3050,11 +3092,12 @@
      ],
      "confidence": 0.8,
      "entry": 64770.4,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 64533.025,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 61531.88,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 65245.15
+     "take_profit": 0.0
     }
    ]
   },
@@ -3078,11 +3121,12 @@
      ],
      "confidence": 0.8,
      "entry": 64770.4,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 64533.025,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 61531.88,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 65245.15
+     "take_profit": 0.0
     }
    ]
   },
@@ -3106,11 +3150,12 @@
      ],
      "confidence": 0.8,
      "entry": 64770.4,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 64533.025,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 61531.88,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 65245.15
+     "take_profit": 0.0
     }
    ]
   },
@@ -3134,11 +3179,12 @@
      ],
      "confidence": 0.8,
      "entry": 64770.4,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 64533.025,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 61531.88,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 65245.15
+     "take_profit": 0.0
     }
    ]
   },
@@ -3162,11 +3208,12 @@
      ],
      "confidence": 0.8,
      "entry": 64770.4,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 64533.025,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 61531.88,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 65245.15
+     "take_profit": 0.0
     }
    ]
   },
@@ -3190,11 +3237,12 @@
      ],
      "confidence": 0.8,
      "entry": 64770.4,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 64533.025,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 61531.88,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 65245.15
+     "take_profit": 0.0
     }
    ]
   },
@@ -3218,11 +3266,12 @@
      ],
      "confidence": 0.75,
      "entry": 64770.4,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 65007.775,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 68008.92,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 64295.65
+     "take_profit": 0.0
     }
    ]
   },
@@ -3246,11 +3295,12 @@
      ],
      "confidence": 0.75,
      "entry": 64770.4,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 65007.775,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 68008.92,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 64295.65
+     "take_profit": 0.0
     }
    ]
   },
@@ -3274,11 +3324,12 @@
      ],
      "confidence": 0.75,
      "entry": 64770.4,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 65007.775,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 68008.92,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 64295.65
+     "take_profit": 0.0
     }
    ]
   },
@@ -3302,11 +3353,12 @@
      ],
      "confidence": 0.75,
      "entry": 64770.4,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 65007.775,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 68008.92,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 64295.65
+     "take_profit": 0.0
     }
    ]
   },
@@ -3330,11 +3382,12 @@
      ],
      "confidence": 0.75,
      "entry": 64770.4,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 65007.775,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 68008.92,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 64295.65
+     "take_profit": 0.0
     }
    ]
   },
@@ -3358,11 +3411,12 @@
      ],
      "confidence": 0.75,
      "entry": 64770.4,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 65007.775,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 68008.92,
      "strategy": "sac",
      "symbol": "BTC/USDT",
-     "take_profit": 64295.65
+     "take_profit": 0.0
     }
    ]
   },
@@ -4669,6 +4723,7 @@
      "entry": 1941.61,
      "forecaster": "custom",
      "reasoning": "golden [SAC 80%, regime=trending_up]",
+     "sac_size": 0.8,
      "stop_loss": 1927.5771,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "ETH/USDT",
@@ -4707,6 +4762,7 @@
      "entry": 1941.61,
      "forecaster": "custom",
      "reasoning": "golden [SAC 80%, regime=ranging]",
+     "sac_size": 0.8,
      "stop_loss": 1927.5771,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "ETH/USDT",
@@ -4745,6 +4801,7 @@
      "entry": 1941.61,
      "forecaster": "custom",
      "reasoning": "golden [SAC 80%, regime=trending_up]",
+     "sac_size": 0.8,
      "stop_loss": 1927.5771,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "ETH/USDT",
@@ -4783,6 +4840,7 @@
      "entry": 1941.61,
      "forecaster": "custom",
      "reasoning": "golden [SAC 80%, regime=ranging]",
+     "sac_size": 0.8,
      "stop_loss": 1927.5771,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "ETH/USDT",
@@ -4821,6 +4879,7 @@
      "entry": 1941.61,
      "forecaster": "custom",
      "reasoning": "golden [SAC 80%, regime=trending_up]",
+     "sac_size": 0.8,
      "stop_loss": 1927.5771,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "ETH/USDT",
@@ -4859,6 +4918,7 @@
      "entry": 1941.61,
      "forecaster": "custom",
      "reasoning": "golden [SAC 80%, regime=ranging]",
+     "sac_size": 0.8,
      "stop_loss": 1927.5771,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "ETH/USDT",
@@ -5095,6 +5155,7 @@
      "entry": 1941.61,
      "forecaster": "custom",
      "reasoning": "golden [SAC 75%, regime=trending_up]",
+     "sac_size": 0.75,
      "stop_loss": 1955.6429,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "ETH/USDT",
@@ -5133,6 +5194,7 @@
      "entry": 1941.61,
      "forecaster": "custom",
      "reasoning": "golden [SAC 75%, regime=ranging]",
+     "sac_size": 0.75,
      "stop_loss": 1955.6429,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "ETH/USDT",
@@ -5171,6 +5233,7 @@
      "entry": 1941.61,
      "forecaster": "custom",
      "reasoning": "golden [SAC 75%, regime=trending_up]",
+     "sac_size": 0.75,
      "stop_loss": 1955.6429,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "ETH/USDT",
@@ -5209,6 +5272,7 @@
      "entry": 1941.61,
      "forecaster": "custom",
      "reasoning": "golden [SAC 75%, regime=ranging]",
+     "sac_size": 0.75,
      "stop_loss": 1955.6429,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "ETH/USDT",
@@ -5247,6 +5311,7 @@
      "entry": 1941.61,
      "forecaster": "custom",
      "reasoning": "golden [SAC 75%, regime=trending_up]",
+     "sac_size": 0.75,
      "stop_loss": 1955.6429,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "ETH/USDT",
@@ -5285,6 +5350,7 @@
      "entry": 1941.61,
      "forecaster": "custom",
      "reasoning": "golden [SAC 75%, regime=ranging]",
+     "sac_size": 0.75,
      "stop_loss": 1955.6429,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "ETH/USDT",
@@ -5378,11 +5444,12 @@
      ],
      "confidence": 0.8,
      "entry": 1941.61,
-     "reasoning": "SAC 80%, AI silent",
-     "stop_loss": 1931.0854,
+     "reasoning": "Нейросеть: держать 80%, AI промолчал",
+     "sac_size": 0.8,
+     "stop_loss": 1844.5295,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1962.6593
+     "take_profit": 0.0
     }
    ]
   },
@@ -5406,11 +5473,12 @@
      ],
      "confidence": 0.8,
      "entry": 1941.61,
-     "reasoning": "SAC 80%, AI silent",
-     "stop_loss": 1931.0854,
+     "reasoning": "Нейросеть: держать 80%, AI промолчал",
+     "sac_size": 0.8,
+     "stop_loss": 1844.5295,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1962.6593
+     "take_profit": 0.0
     }
    ]
   },
@@ -5434,11 +5502,12 @@
      ],
      "confidence": 0.8,
      "entry": 1941.61,
-     "reasoning": "SAC 80%, AI silent",
-     "stop_loss": 1931.0854,
+     "reasoning": "Нейросеть: держать 80%, AI промолчал",
+     "sac_size": 0.8,
+     "stop_loss": 1844.5295,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1962.6593
+     "take_profit": 0.0
     }
    ]
   },
@@ -5462,11 +5531,12 @@
      ],
      "confidence": 0.8,
      "entry": 1941.61,
-     "reasoning": "SAC 80%, AI silent",
-     "stop_loss": 1931.0854,
+     "reasoning": "Нейросеть: держать 80%, AI промолчал",
+     "sac_size": 0.8,
+     "stop_loss": 1844.5295,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1962.6593
+     "take_profit": 0.0
     }
    ]
   },
@@ -5490,11 +5560,12 @@
      ],
      "confidence": 0.8,
      "entry": 1941.61,
-     "reasoning": "SAC 80%, AI silent",
-     "stop_loss": 1931.0854,
+     "reasoning": "Нейросеть: держать 80%, AI промолчал",
+     "sac_size": 0.8,
+     "stop_loss": 1844.5295,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1962.6593
+     "take_profit": 0.0
     }
    ]
   },
@@ -5518,11 +5589,12 @@
      ],
      "confidence": 0.8,
      "entry": 1941.61,
-     "reasoning": "SAC 80%, AI silent",
-     "stop_loss": 1931.0854,
+     "reasoning": "Нейросеть: держать 80%, AI промолчал",
+     "sac_size": 0.8,
+     "stop_loss": 1844.5295,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1962.6593
+     "take_profit": 0.0
     }
    ]
   },
@@ -5678,11 +5750,12 @@
      ],
      "confidence": 0.8,
      "entry": 1941.61,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 1931.0854,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 1844.5295,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1962.6593
+     "take_profit": 0.0
     }
    ]
   },
@@ -5706,11 +5779,12 @@
      ],
      "confidence": 0.8,
      "entry": 1941.61,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 1931.0854,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 1844.5295,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1962.6593
+     "take_profit": 0.0
     }
    ]
   },
@@ -5734,11 +5808,12 @@
      ],
      "confidence": 0.8,
      "entry": 1941.61,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 1931.0854,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 1844.5295,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1962.6593
+     "take_profit": 0.0
     }
    ]
   },
@@ -5762,11 +5837,12 @@
      ],
      "confidence": 0.8,
      "entry": 1941.61,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 1931.0854,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 1844.5295,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1962.6593
+     "take_profit": 0.0
     }
    ]
   },
@@ -5790,11 +5866,12 @@
      ],
      "confidence": 0.8,
      "entry": 1941.61,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 1931.0854,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 1844.5295,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1962.6593
+     "take_profit": 0.0
     }
    ]
   },
@@ -5818,11 +5895,12 @@
      ],
      "confidence": 0.8,
      "entry": 1941.61,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 1931.0854,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 1844.5295,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1962.6593
+     "take_profit": 0.0
     }
    ]
   },
@@ -5846,11 +5924,12 @@
      ],
      "confidence": 0.75,
      "entry": 1941.61,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 1952.1346,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 2038.6905,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1920.5607
+     "take_profit": 0.0
     }
    ]
   },
@@ -5874,11 +5953,12 @@
      ],
      "confidence": 0.75,
      "entry": 1941.61,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 1952.1346,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 2038.6905,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1920.5607
+     "take_profit": 0.0
     }
    ]
   },
@@ -5902,11 +5982,12 @@
      ],
      "confidence": 0.75,
      "entry": 1941.61,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 1952.1346,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 2038.6905,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1920.5607
+     "take_profit": 0.0
     }
    ]
   },
@@ -5930,11 +6011,12 @@
      ],
      "confidence": 0.75,
      "entry": 1941.61,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 1952.1346,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 2038.6905,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1920.5607
+     "take_profit": 0.0
     }
    ]
   },
@@ -5958,11 +6040,12 @@
      ],
      "confidence": 0.75,
      "entry": 1941.61,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 1952.1346,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 2038.6905,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1920.5607
+     "take_profit": 0.0
     }
    ]
   },
@@ -5986,11 +6069,12 @@
      ],
      "confidence": 0.75,
      "entry": 1941.61,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 1952.1346,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 2038.6905,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1920.5607
+     "take_profit": 0.0
     }
    ]
   },
@@ -6080,11 +6164,12 @@
      ],
      "confidence": 0.8,
      "entry": 1941.61,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 1931.0854,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 1844.5295,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1962.6593
+     "take_profit": 0.0
     }
    ]
   },
@@ -6108,11 +6193,12 @@
      ],
      "confidence": 0.8,
      "entry": 1941.61,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 1931.0854,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 1844.5295,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1962.6593
+     "take_profit": 0.0
     }
    ]
   },
@@ -6136,11 +6222,12 @@
      ],
      "confidence": 0.8,
      "entry": 1941.61,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 1931.0854,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 1844.5295,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1962.6593
+     "take_profit": 0.0
     }
    ]
   },
@@ -6164,11 +6251,12 @@
      ],
      "confidence": 0.8,
      "entry": 1941.61,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 1931.0854,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 1844.5295,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1962.6593
+     "take_profit": 0.0
     }
    ]
   },
@@ -6192,11 +6280,12 @@
      ],
      "confidence": 0.8,
      "entry": 1941.61,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 1931.0854,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 1844.5295,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1962.6593
+     "take_profit": 0.0
     }
    ]
   },
@@ -6220,11 +6309,12 @@
      ],
      "confidence": 0.8,
      "entry": 1941.61,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 1931.0854,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 1844.5295,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1962.6593
+     "take_profit": 0.0
     }
    ]
   },
@@ -6248,11 +6338,12 @@
      ],
      "confidence": 0.75,
      "entry": 1941.61,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 1952.1346,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 2038.6905,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1920.5607
+     "take_profit": 0.0
     }
    ]
   },
@@ -6276,11 +6367,12 @@
      ],
      "confidence": 0.75,
      "entry": 1941.61,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 1952.1346,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 2038.6905,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1920.5607
+     "take_profit": 0.0
     }
    ]
   },
@@ -6304,11 +6396,12 @@
      ],
      "confidence": 0.75,
      "entry": 1941.61,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 1952.1346,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 2038.6905,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1920.5607
+     "take_profit": 0.0
     }
    ]
   },
@@ -6332,11 +6425,12 @@
      ],
      "confidence": 0.75,
      "entry": 1941.61,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 1952.1346,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 2038.6905,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1920.5607
+     "take_profit": 0.0
     }
    ]
   },
@@ -6360,11 +6454,12 @@
      ],
      "confidence": 0.75,
      "entry": 1941.61,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 1952.1346,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 2038.6905,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1920.5607
+     "take_profit": 0.0
     }
    ]
   },
@@ -6388,11 +6483,12 @@
      ],
      "confidence": 0.75,
      "entry": 1941.61,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 1952.1346,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 2038.6905,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1920.5607
+     "take_profit": 0.0
     }
    ]
   },
@@ -6482,11 +6578,12 @@
      ],
      "confidence": 0.8,
      "entry": 1941.61,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 1931.0854,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 1844.5295,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1962.6593
+     "take_profit": 0.0
     }
    ]
   },
@@ -6510,11 +6607,12 @@
      ],
      "confidence": 0.8,
      "entry": 1941.61,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 1931.0854,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 1844.5295,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1962.6593
+     "take_profit": 0.0
     }
    ]
   },
@@ -6538,11 +6636,12 @@
      ],
      "confidence": 0.8,
      "entry": 1941.61,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 1931.0854,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 1844.5295,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1962.6593
+     "take_profit": 0.0
     }
    ]
   },
@@ -6566,11 +6665,12 @@
      ],
      "confidence": 0.8,
      "entry": 1941.61,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 1931.0854,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 1844.5295,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1962.6593
+     "take_profit": 0.0
     }
    ]
   },
@@ -6594,11 +6694,12 @@
      ],
      "confidence": 0.8,
      "entry": 1941.61,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 1931.0854,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 1844.5295,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1962.6593
+     "take_profit": 0.0
     }
    ]
   },
@@ -6622,11 +6723,12 @@
      ],
      "confidence": 0.8,
      "entry": 1941.61,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 1931.0854,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 1844.5295,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1962.6593
+     "take_profit": 0.0
     }
    ]
   },
@@ -6650,11 +6752,12 @@
      ],
      "confidence": 0.75,
      "entry": 1941.61,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 1952.1346,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 2038.6905,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1920.5607
+     "take_profit": 0.0
     }
    ]
   },
@@ -6678,11 +6781,12 @@
      ],
      "confidence": 0.75,
      "entry": 1941.61,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 1952.1346,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 2038.6905,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1920.5607
+     "take_profit": 0.0
     }
    ]
   },
@@ -6706,11 +6810,12 @@
      ],
      "confidence": 0.75,
      "entry": 1941.61,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 1952.1346,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 2038.6905,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1920.5607
+     "take_profit": 0.0
     }
    ]
   },
@@ -6734,11 +6839,12 @@
      ],
      "confidence": 0.75,
      "entry": 1941.61,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 1952.1346,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 2038.6905,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1920.5607
+     "take_profit": 0.0
     }
    ]
   },
@@ -6762,11 +6868,12 @@
      ],
      "confidence": 0.75,
      "entry": 1941.61,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 1952.1346,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 2038.6905,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1920.5607
+     "take_profit": 0.0
     }
    ]
   },
@@ -6790,11 +6897,12 @@
      ],
      "confidence": 0.75,
      "entry": 1941.61,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 1952.1346,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 2038.6905,
      "strategy": "sac",
      "symbol": "ETH/USDT",
-     "take_profit": 1920.5607
+     "take_profit": 0.0
     }
    ]
   },
@@ -8101,6 +8209,7 @@
      "entry": 81.64,
      "forecaster": "custom",
      "reasoning": "golden [SAC 80%, regime=trending_up]",
+     "sac_size": 0.8,
      "stop_loss": 81.045714,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "SOL/USDT",
@@ -8139,6 +8248,7 @@
      "entry": 81.64,
      "forecaster": "custom",
      "reasoning": "golden [SAC 80%, regime=ranging]",
+     "sac_size": 0.8,
      "stop_loss": 81.045714,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "SOL/USDT",
@@ -8177,6 +8287,7 @@
      "entry": 81.64,
      "forecaster": "custom",
      "reasoning": "golden [SAC 80%, regime=trending_up]",
+     "sac_size": 0.8,
      "stop_loss": 81.045714,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "SOL/USDT",
@@ -8215,6 +8326,7 @@
      "entry": 81.64,
      "forecaster": "custom",
      "reasoning": "golden [SAC 80%, regime=ranging]",
+     "sac_size": 0.8,
      "stop_loss": 81.045714,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "SOL/USDT",
@@ -8253,6 +8365,7 @@
      "entry": 81.64,
      "forecaster": "custom",
      "reasoning": "golden [SAC 80%, regime=trending_up]",
+     "sac_size": 0.8,
      "stop_loss": 81.045714,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "SOL/USDT",
@@ -8291,6 +8404,7 @@
      "entry": 81.64,
      "forecaster": "custom",
      "reasoning": "golden [SAC 80%, regime=ranging]",
+     "sac_size": 0.8,
      "stop_loss": 81.045714,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "SOL/USDT",
@@ -8527,6 +8641,7 @@
      "entry": 81.64,
      "forecaster": "custom",
      "reasoning": "golden [SAC 75%, regime=trending_up]",
+     "sac_size": 0.75,
      "stop_loss": 82.234286,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "SOL/USDT",
@@ -8565,6 +8680,7 @@
      "entry": 81.64,
      "forecaster": "custom",
      "reasoning": "golden [SAC 75%, regime=ranging]",
+     "sac_size": 0.75,
      "stop_loss": 82.234286,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "SOL/USDT",
@@ -8603,6 +8719,7 @@
      "entry": 81.64,
      "forecaster": "custom",
      "reasoning": "golden [SAC 75%, regime=trending_up]",
+     "sac_size": 0.75,
      "stop_loss": 82.234286,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "SOL/USDT",
@@ -8641,6 +8758,7 @@
      "entry": 81.64,
      "forecaster": "custom",
      "reasoning": "golden [SAC 75%, regime=ranging]",
+     "sac_size": 0.75,
      "stop_loss": 82.234286,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "SOL/USDT",
@@ -8679,6 +8797,7 @@
      "entry": 81.64,
      "forecaster": "custom",
      "reasoning": "golden [SAC 75%, regime=trending_up]",
+     "sac_size": 0.75,
      "stop_loss": 82.234286,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "SOL/USDT",
@@ -8717,6 +8836,7 @@
      "entry": 81.64,
      "forecaster": "custom",
      "reasoning": "golden [SAC 75%, regime=ranging]",
+     "sac_size": 0.75,
      "stop_loss": 82.234286,
      "strategy": "hybrid(ema_crossover+sac+chronos)",
      "symbol": "SOL/USDT",
@@ -8810,11 +8930,12 @@
      ],
      "confidence": 0.8,
      "entry": 81.64,
-     "reasoning": "SAC 80%, AI silent",
-     "stop_loss": 81.194286,
+     "reasoning": "Нейросеть: держать 80%, AI промолчал",
+     "sac_size": 0.8,
+     "stop_loss": 77.558,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 82.531429
+     "take_profit": 0.0
     }
    ]
   },
@@ -8838,11 +8959,12 @@
      ],
      "confidence": 0.8,
      "entry": 81.64,
-     "reasoning": "SAC 80%, AI silent",
-     "stop_loss": 81.194286,
+     "reasoning": "Нейросеть: держать 80%, AI промолчал",
+     "sac_size": 0.8,
+     "stop_loss": 77.558,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 82.531429
+     "take_profit": 0.0
     }
    ]
   },
@@ -8866,11 +8988,12 @@
      ],
      "confidence": 0.8,
      "entry": 81.64,
-     "reasoning": "SAC 80%, AI silent",
-     "stop_loss": 81.194286,
+     "reasoning": "Нейросеть: держать 80%, AI промолчал",
+     "sac_size": 0.8,
+     "stop_loss": 77.558,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 82.531429
+     "take_profit": 0.0
     }
    ]
   },
@@ -8894,11 +9017,12 @@
      ],
      "confidence": 0.8,
      "entry": 81.64,
-     "reasoning": "SAC 80%, AI silent",
-     "stop_loss": 81.194286,
+     "reasoning": "Нейросеть: держать 80%, AI промолчал",
+     "sac_size": 0.8,
+     "stop_loss": 77.558,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 82.531429
+     "take_profit": 0.0
     }
    ]
   },
@@ -8922,11 +9046,12 @@
      ],
      "confidence": 0.8,
      "entry": 81.64,
-     "reasoning": "SAC 80%, AI silent",
-     "stop_loss": 81.194286,
+     "reasoning": "Нейросеть: держать 80%, AI промолчал",
+     "sac_size": 0.8,
+     "stop_loss": 77.558,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 82.531429
+     "take_profit": 0.0
     }
    ]
   },
@@ -8950,11 +9075,12 @@
      ],
      "confidence": 0.8,
      "entry": 81.64,
-     "reasoning": "SAC 80%, AI silent",
-     "stop_loss": 81.194286,
+     "reasoning": "Нейросеть: держать 80%, AI промолчал",
+     "sac_size": 0.8,
+     "stop_loss": 77.558,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 82.531429
+     "take_profit": 0.0
     }
    ]
   },
@@ -9110,11 +9236,12 @@
      ],
      "confidence": 0.8,
      "entry": 81.64,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 81.194286,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 77.558,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 82.531429
+     "take_profit": 0.0
     }
    ]
   },
@@ -9138,11 +9265,12 @@
      ],
      "confidence": 0.8,
      "entry": 81.64,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 81.194286,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 77.558,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 82.531429
+     "take_profit": 0.0
     }
    ]
   },
@@ -9166,11 +9294,12 @@
      ],
      "confidence": 0.8,
      "entry": 81.64,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 81.194286,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 77.558,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 82.531429
+     "take_profit": 0.0
     }
    ]
   },
@@ -9194,11 +9323,12 @@
      ],
      "confidence": 0.8,
      "entry": 81.64,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 81.194286,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 77.558,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 82.531429
+     "take_profit": 0.0
     }
    ]
   },
@@ -9222,11 +9352,12 @@
      ],
      "confidence": 0.8,
      "entry": 81.64,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 81.194286,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 77.558,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 82.531429
+     "take_profit": 0.0
     }
    ]
   },
@@ -9250,11 +9381,12 @@
      ],
      "confidence": 0.8,
      "entry": 81.64,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 81.194286,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 77.558,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 82.531429
+     "take_profit": 0.0
     }
    ]
   },
@@ -9278,11 +9410,12 @@
      ],
      "confidence": 0.75,
      "entry": 81.64,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 82.085714,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 85.722,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 80.748571
+     "take_profit": 0.0
     }
    ]
   },
@@ -9306,11 +9439,12 @@
      ],
      "confidence": 0.75,
      "entry": 81.64,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 82.085714,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 85.722,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 80.748571
+     "take_profit": 0.0
     }
    ]
   },
@@ -9334,11 +9468,12 @@
      ],
      "confidence": 0.75,
      "entry": 81.64,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 82.085714,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 85.722,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 80.748571
+     "take_profit": 0.0
     }
    ]
   },
@@ -9362,11 +9497,12 @@
      ],
      "confidence": 0.75,
      "entry": 81.64,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 82.085714,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 85.722,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 80.748571
+     "take_profit": 0.0
     }
    ]
   },
@@ -9390,11 +9526,12 @@
      ],
      "confidence": 0.75,
      "entry": 81.64,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 82.085714,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 85.722,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 80.748571
+     "take_profit": 0.0
     }
    ]
   },
@@ -9418,11 +9555,12 @@
      ],
      "confidence": 0.75,
      "entry": 81.64,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 82.085714,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 85.722,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 80.748571
+     "take_profit": 0.0
     }
    ]
   },
@@ -9512,11 +9650,12 @@
      ],
      "confidence": 0.8,
      "entry": 81.64,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 81.194286,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 77.558,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 82.531429
+     "take_profit": 0.0
     }
    ]
   },
@@ -9540,11 +9679,12 @@
      ],
      "confidence": 0.8,
      "entry": 81.64,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 81.194286,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 77.558,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 82.531429
+     "take_profit": 0.0
     }
    ]
   },
@@ -9568,11 +9708,12 @@
      ],
      "confidence": 0.8,
      "entry": 81.64,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 81.194286,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 77.558,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 82.531429
+     "take_profit": 0.0
     }
    ]
   },
@@ -9596,11 +9737,12 @@
      ],
      "confidence": 0.8,
      "entry": 81.64,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 81.194286,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 77.558,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 82.531429
+     "take_profit": 0.0
     }
    ]
   },
@@ -9624,11 +9766,12 @@
      ],
      "confidence": 0.8,
      "entry": 81.64,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 81.194286,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 77.558,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 82.531429
+     "take_profit": 0.0
     }
    ]
   },
@@ -9652,11 +9795,12 @@
      ],
      "confidence": 0.8,
      "entry": 81.64,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 81.194286,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 77.558,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 82.531429
+     "take_profit": 0.0
     }
    ]
   },
@@ -9680,11 +9824,12 @@
      ],
      "confidence": 0.75,
      "entry": 81.64,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 82.085714,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 85.722,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 80.748571
+     "take_profit": 0.0
     }
    ]
   },
@@ -9708,11 +9853,12 @@
      ],
      "confidence": 0.75,
      "entry": 81.64,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 82.085714,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 85.722,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 80.748571
+     "take_profit": 0.0
     }
    ]
   },
@@ -9736,11 +9882,12 @@
      ],
      "confidence": 0.75,
      "entry": 81.64,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 82.085714,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 85.722,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 80.748571
+     "take_profit": 0.0
     }
    ]
   },
@@ -9764,11 +9911,12 @@
      ],
      "confidence": 0.75,
      "entry": 81.64,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 82.085714,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 85.722,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 80.748571
+     "take_profit": 0.0
     }
    ]
   },
@@ -9792,11 +9940,12 @@
      ],
      "confidence": 0.75,
      "entry": 81.64,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 82.085714,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 85.722,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 80.748571
+     "take_profit": 0.0
     }
    ]
   },
@@ -9820,11 +9969,12 @@
      ],
      "confidence": 0.75,
      "entry": 81.64,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 82.085714,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 85.722,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 80.748571
+     "take_profit": 0.0
     }
    ]
   },
@@ -9914,11 +10064,12 @@
      ],
      "confidence": 0.8,
      "entry": 81.64,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 81.194286,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 77.558,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 82.531429
+     "take_profit": 0.0
     }
    ]
   },
@@ -9942,11 +10093,12 @@
      ],
      "confidence": 0.8,
      "entry": 81.64,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 81.194286,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 77.558,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 82.531429
+     "take_profit": 0.0
     }
    ]
   },
@@ -9970,11 +10122,12 @@
      ],
      "confidence": 0.8,
      "entry": 81.64,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 81.194286,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 77.558,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 82.531429
+     "take_profit": 0.0
     }
    ]
   },
@@ -9998,11 +10151,12 @@
      ],
      "confidence": 0.8,
      "entry": 81.64,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 81.194286,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 77.558,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 82.531429
+     "take_profit": 0.0
     }
    ]
   },
@@ -10026,11 +10180,12 @@
      ],
      "confidence": 0.8,
      "entry": 81.64,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 81.194286,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 77.558,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 82.531429
+     "take_profit": 0.0
     }
    ]
   },
@@ -10054,11 +10209,12 @@
      ],
      "confidence": 0.8,
      "entry": 81.64,
-     "reasoning": "SAC conf 80%",
-     "stop_loss": 81.194286,
+     "reasoning": "Нейросеть: держать 80%",
+     "sac_size": 0.8,
+     "stop_loss": 77.558,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 82.531429
+     "take_profit": 0.0
     }
    ]
   },
@@ -10082,11 +10238,12 @@
      ],
      "confidence": 0.75,
      "entry": 81.64,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 82.085714,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 85.722,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 80.748571
+     "take_profit": 0.0
     }
    ]
   },
@@ -10110,11 +10267,12 @@
      ],
      "confidence": 0.75,
      "entry": 81.64,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 82.085714,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 85.722,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 80.748571
+     "take_profit": 0.0
     }
    ]
   },
@@ -10138,11 +10296,12 @@
      ],
      "confidence": 0.75,
      "entry": 81.64,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 82.085714,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 85.722,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 80.748571
+     "take_profit": 0.0
     }
    ]
   },
@@ -10166,11 +10325,12 @@
      ],
      "confidence": 0.75,
      "entry": 81.64,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 82.085714,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 85.722,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 80.748571
+     "take_profit": 0.0
     }
    ]
   },
@@ -10194,11 +10354,12 @@
      ],
      "confidence": 0.75,
      "entry": 81.64,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 82.085714,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 85.722,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 80.748571
+     "take_profit": 0.0
     }
    ]
   },
@@ -10222,11 +10383,12 @@
      ],
      "confidence": 0.75,
      "entry": 81.64,
-     "reasoning": "SAC conf 75%",
-     "stop_loss": 82.085714,
+     "reasoning": "Нейросеть: держать 75%",
+     "sac_size": 0.75,
+     "stop_loss": 85.722,
      "strategy": "sac",
      "symbol": "SOL/USDT",
-     "take_profit": 80.748571
+     "take_profit": 0.0
     }
    ]
   },
@@ -10315,10 +10477,13 @@
     "exchange_sl_id": "SL_ID",
     "exchange_tp_id": "TP_ID",
     "lev": 5.0,
+    "market_type": "linear",
     "partial_tp_triggered": false,
     "peak_price": 64770.4,
-    "qty": 0.001544,
+    "profile": "",
+    "qty": 0.001235,
     "reasoning": "golden [SAC 80%, regime=trending_up]",
+    "sac_full_qty": 0.00154375,
     "side": "buy",
     "snap": null,
     "stop_loss": 64453.9,
@@ -10344,10 +10509,13 @@
     "exchange_sl_id": "SL_ID",
     "exchange_tp_id": "TP_ID",
     "lev": 5.0,
+    "market_type": "linear",
     "partial_tp_triggered": false,
     "peak_price": 64770.4,
-    "qty": 0.001544,
+    "profile": "",
+    "qty": 0.001235,
     "reasoning": "golden [SAC 80%, regime=ranging]",
+    "sac_full_qty": 0.00154375,
     "side": "buy",
     "snap": null,
     "stop_loss": 64453.9,
@@ -10373,10 +10541,13 @@
     "exchange_sl_id": "SL_ID",
     "exchange_tp_id": "TP_ID",
     "lev": 5.0,
+    "market_type": "linear",
     "partial_tp_triggered": false,
     "peak_price": 64770.4,
-    "qty": 0.001544,
+    "profile": "",
+    "qty": 0.001235,
     "reasoning": "golden [SAC 80%, regime=trending_up]",
+    "sac_full_qty": 0.00154375,
     "side": "buy",
     "snap": null,
     "stop_loss": 64453.9,
@@ -10402,10 +10573,13 @@
     "exchange_sl_id": "SL_ID",
     "exchange_tp_id": "TP_ID",
     "lev": 5.0,
+    "market_type": "linear",
     "partial_tp_triggered": false,
     "peak_price": 64770.4,
-    "qty": 0.001544,
+    "profile": "",
+    "qty": 0.001235,
     "reasoning": "golden [SAC 80%, regime=ranging]",
+    "sac_full_qty": 0.00154375,
     "side": "buy",
     "snap": null,
     "stop_loss": 64453.9,
@@ -10431,10 +10605,13 @@
     "exchange_sl_id": "SL_ID",
     "exchange_tp_id": "TP_ID",
     "lev": 5.0,
+    "market_type": "linear",
     "partial_tp_triggered": false,
     "peak_price": 64770.4,
-    "qty": 0.001544,
+    "profile": "",
+    "qty": 0.001235,
     "reasoning": "golden [SAC 80%, regime=trending_up]",
+    "sac_full_qty": 0.00154375,
     "side": "buy",
     "snap": null,
     "stop_loss": 64453.9,
@@ -10460,10 +10637,13 @@
     "exchange_sl_id": "SL_ID",
     "exchange_tp_id": "TP_ID",
     "lev": 5.0,
+    "market_type": "linear",
     "partial_tp_triggered": false,
     "peak_price": 64770.4,
-    "qty": 0.001544,
+    "profile": "",
+    "qty": 0.001235,
     "reasoning": "golden [SAC 80%, regime=ranging]",
+    "sac_full_qty": 0.00154375,
     "side": "buy",
     "snap": null,
     "stop_loss": 64453.9,
@@ -10489,10 +10669,13 @@
     "exchange_sl_id": "SL_ID",
     "exchange_tp_id": "TP_ID",
     "lev": 5.0,
+    "market_type": "linear",
     "partial_tp_triggered": false,
     "peak_price": 64770.4,
-    "qty": 0.001544,
+    "profile": "",
+    "qty": 0.001158,
     "reasoning": "golden [SAC 75%, regime=trending_up]",
+    "sac_full_qty": 0.001544,
     "side": "sell",
     "snap": null,
     "stop_loss": 65086.9,
@@ -10518,10 +10701,13 @@
     "exchange_sl_id": "SL_ID",
     "exchange_tp_id": "TP_ID",
     "lev": 5.0,
+    "market_type": "linear",
     "partial_tp_triggered": false,
     "peak_price": 64770.4,
-    "qty": 0.001544,
+    "profile": "",
+    "qty": 0.001158,
     "reasoning": "golden [SAC 75%, regime=ranging]",
+    "sac_full_qty": 0.001544,
     "side": "sell",
     "snap": null,
     "stop_loss": 65086.9,
@@ -10547,10 +10733,13 @@
     "exchange_sl_id": "SL_ID",
     "exchange_tp_id": "TP_ID",
     "lev": 5.0,
+    "market_type": "linear",
     "partial_tp_triggered": false,
     "peak_price": 64770.4,
-    "qty": 0.001544,
+    "profile": "",
+    "qty": 0.001158,
     "reasoning": "golden [SAC 75%, regime=trending_up]",
+    "sac_full_qty": 0.001544,
     "side": "sell",
     "snap": null,
     "stop_loss": 65086.9,
@@ -10576,10 +10765,13 @@
     "exchange_sl_id": "SL_ID",
     "exchange_tp_id": "TP_ID",
     "lev": 5.0,
+    "market_type": "linear",
     "partial_tp_triggered": false,
     "peak_price": 64770.4,
-    "qty": 0.001544,
+    "profile": "",
+    "qty": 0.001158,
     "reasoning": "golden [SAC 75%, regime=ranging]",
+    "sac_full_qty": 0.001544,
     "side": "sell",
     "snap": null,
     "stop_loss": 65086.9,
@@ -10605,10 +10797,13 @@
     "exchange_sl_id": "SL_ID",
     "exchange_tp_id": "TP_ID",
     "lev": 5.0,
+    "market_type": "linear",
     "partial_tp_triggered": false,
     "peak_price": 64770.4,
-    "qty": 0.001544,
+    "profile": "",
+    "qty": 0.001158,
     "reasoning": "golden [SAC 75%, regime=trending_up]",
+    "sac_full_qty": 0.001544,
     "side": "sell",
     "snap": null,
     "stop_loss": 65086.9,
@@ -10634,10 +10829,13 @@
     "exchange_sl_id": "SL_ID",
     "exchange_tp_id": "TP_ID",
     "lev": 5.0,
+    "market_type": "linear",
     "partial_tp_triggered": false,
     "peak_price": 64770.4,
-    "qty": 0.001544,
+    "profile": "",
+    "qty": 0.001158,
     "reasoning": "golden [SAC 75%, regime=ranging]",
+    "sac_full_qty": 0.001544,
     "side": "sell",
     "snap": null,
     "stop_loss": 65086.9,
@@ -10663,16 +10861,20 @@
     "exchange_sl_id": "SL_ID",
     "exchange_tp_id": "TP_ID",
     "lev": 5.0,
+    "market_type": "linear",
     "partial_tp_triggered": false,
     "peak_price": 64770.4,
-    "qty": 0.001544,
-    "reasoning": "SAC 80%, AI silent",
+    "profile": "",
+    "qty": 0.001235,
+    "reasoning": "Нейросеть: держать 80%, AI промолчал",
+    "sac_full_qty": 0.00154375,
     "side": "buy",
     "snap": null,
-    "stop_loss": 64533.025,
+    "stop_loss": 61531.88,
     "strategy": "sac",
-    "take_profit": 65245.15,
-    "trade_id": 42.0
+    "take_profit": 0.0,
+    "trade_id": 42.0,
+    "trailing": false
    }
   },
   {
@@ -10692,16 +10894,20 @@
     "exchange_sl_id": "SL_ID",
     "exchange_tp_id": "TP_ID",
     "lev": 5.0,
+    "market_type": "linear",
     "partial_tp_triggered": false,
     "peak_price": 64770.4,
-    "qty": 0.001544,
-    "reasoning": "SAC 80%, AI silent",
+    "profile": "",
+    "qty": 0.001235,
+    "reasoning": "Нейросеть: держать 80%, AI промолчал",
+    "sac_full_qty": 0.00154375,
     "side": "buy",
     "snap": null,
-    "stop_loss": 64533.025,
+    "stop_loss": 61531.88,
     "strategy": "sac",
-    "take_profit": 65245.15,
-    "trade_id": 42.0
+    "take_profit": 0.0,
+    "trade_id": 42.0,
+    "trailing": false
    }
   },
   {
@@ -10721,16 +10927,20 @@
     "exchange_sl_id": "SL_ID",
     "exchange_tp_id": "TP_ID",
     "lev": 5.0,
+    "market_type": "linear",
     "partial_tp_triggered": false,
     "peak_price": 64770.4,
-    "qty": 0.001544,
-    "reasoning": "SAC 80%, AI silent",
+    "profile": "",
+    "qty": 0.001235,
+    "reasoning": "Нейросеть: держать 80%, AI промолчал",
+    "sac_full_qty": 0.00154375,
     "side": "buy",
     "snap": null,
-    "stop_loss": 64533.025,
+    "stop_loss": 61531.88,
     "strategy": "sac",
-    "take_profit": 65245.15,
-    "trade_id": 42.0
+    "take_profit": 0.0,
+    "trade_id": 42.0,
+    "trailing": false
    }
   },
   {
@@ -10750,16 +10960,20 @@
     "exchange_sl_id": "SL_ID",
     "exchange_tp_id": "TP_ID",
     "lev": 5.0,
+    "market_type": "linear",
     "partial_tp_triggered": false,
     "peak_price": 64770.4,
-    "qty": 0.001544,
-    "reasoning": "SAC 80%, AI silent",
+    "profile": "",
+    "qty": 0.001235,
+    "reasoning": "Нейросеть: держать 80%, AI промолчал",
+    "sac_full_qty": 0.00154375,
     "side": "buy",
     "snap": null,
-    "stop_loss": 64533.025,
+    "stop_loss": 61531.88,
     "strategy": "sac",
-    "take_profit": 65245.15,
-    "trade_id": 42.0
+    "take_profit": 0.0,
+    "trade_id": 42.0,
+    "trailing": false
    }
   },
   {
@@ -10779,16 +10993,20 @@
     "exchange_sl_id": "SL_ID",
     "exchange_tp_id": "TP_ID",
     "lev": 5.0,
+    "market_type": "linear",
     "partial_tp_triggered": false,
     "peak_price": 64770.4,
-    "qty": 0.001544,
-    "reasoning": "SAC 80%, AI silent",
+    "profile": "",
+    "qty": 0.001235,
+    "reasoning": "Нейросеть: держать 80%, AI промолчал",
+    "sac_full_qty": 0.00154375,
     "side": "buy",
     "snap": null,
-    "stop_loss": 64533.025,
+    "stop_loss": 61531.88,
     "strategy": "sac",
-    "take_profit": 65245.15,
-    "trade_id": 42.0
+    "take_profit": 0.0,
+    "trade_id": 42.0,
+    "trailing": false
    }
   },
   {
@@ -10808,16 +11026,20 @@
     "exchange_sl_id": "SL_ID",
     "exchange_tp_id": "TP_ID",
     "lev": 5.0,
+    "market_type": "linear",
     "partial_tp_triggered": false,
     "peak_price": 64770.4,
-    "qty": 0.001544,
-    "reasoning": "SAC 80%, AI silent",
+    "profile": "",
+    "qty": 0.001235,
+    "reasoning": "Нейросеть: держать 80%, AI промолчал",
+    "sac_full_qty": 0.00154375,
     "side": "buy",
     "snap": null,
-    "stop_loss": 64533.025,
+    "stop_loss": 61531.88,
     "strategy": "sac",
-    "take_profit": 65245.15,
-    "trade_id": 42.0
+    "take_profit": 0.0,
+    "trade_id": 42.0,
+    "trailing": false
    }
   },
   {
@@ -10837,10 +11059,13 @@
     "exchange_sl_id": "SL_ID",
     "exchange_tp_id": "TP_ID",
     "lev": 5.0,
+    "market_type": "linear",
     "partial_tp_triggered": false,
     "peak_price": 1941.61,
-    "qty": 0.005,
+    "profile": "",
+    "qty": 0.004,
     "reasoning": "golden [SAC 80%, regime=trending_up]",
+    "sac_full_qty": 0.005,
     "side": "buy",
     "snap": null,
     "stop_loss": 1927.5771,
@@ -10866,10 +11091,13 @@
     "exchange_sl_id": "SL_ID",
     "exchange_tp_id": "TP_ID",
     "lev": 5.0,
+    "market_type": "linear",
     "partial_tp_triggered": false,
     "peak_price": 1941.61,
-    "qty": 0.005,
+    "profile": "",
+    "qty": 0.004,
     "reasoning": "golden [SAC 80%, regime=ranging]",
+    "sac_full_qty": 0.005,
     "side": "buy",
     "snap": null,
     "stop_loss": 1927.5771,
@@ -10895,10 +11123,13 @@
     "exchange_sl_id": "SL_ID",
     "exchange_tp_id": "TP_ID",
     "lev": 5.0,
+    "market_type": "linear",
     "partial_tp_triggered": false,
     "peak_price": 1941.61,
-    "qty": 0.005,
+    "profile": "",
+    "qty": 0.004,
     "reasoning": "golden [SAC 80%, regime=trending_up]",
+    "sac_full_qty": 0.005,
     "side": "buy",
     "snap": null,
     "stop_loss": 1927.5771,
@@ -10924,10 +11155,13 @@
     "exchange_sl_id": "SL_ID",
     "exchange_tp_id": "TP_ID",
     "lev": 5.0,
+    "market_type": "linear",
     "partial_tp_triggered": false,
     "peak_price": 1941.61,
-    "qty": 0.005,
+    "profile": "",
+    "qty": 0.004,
     "reasoning": "golden [SAC 80%, regime=ranging]",
+    "sac_full_qty": 0.005,
     "side": "buy",
     "snap": null,
     "stop_loss": 1927.5771,
@@ -10953,10 +11187,13 @@
     "exchange_sl_id": "SL_ID",
     "exchange_tp_id": "TP_ID",
     "lev": 5.0,
+    "market_type": "linear",
     "partial_tp_triggered": false,
     "peak_price": 1941.61,
-    "qty": 0.005,
+    "profile": "",
+    "qty": 0.004,
     "reasoning": "golden [SAC 80%, regime=trending_up]",
+    "sac_full_qty": 0.005,
     "side": "buy",
     "snap": null,
     "stop_loss": 1927.5771,
@@ -10982,10 +11219,13 @@
     "exchange_sl_id": "SL_ID",
     "exchange_tp_id": "TP_ID",
     "lev": 5.0,
+    "market_type": "linear",
     "partial_tp_triggered": false,
     "peak_price": 1941.61,
-    "qty": 0.005,
+    "profile": "",
+    "qty": 0.004,
     "reasoning": "golden [SAC 80%, regime=ranging]",
+    "sac_full_qty": 0.005,
     "side": "buy",
     "snap": null,
     "stop_loss": 1927.5771,

@@ -41,8 +41,6 @@ class RiskManager:
         """
         self.initial_balance = initial_balance
         self.risk_per_trade = risk_per_trade
-        self.max_positions: int = Config.MAX_POSITIONS
-        self.drawdown_scale_enabled: bool = Config.DRAWDOWN_SCALE_ENABLED
         self.logger = logging.getLogger(__name__)
         # Daily-loss tracking: reset reference balance each UTC day so the
         # limit applies to intraday losses, not total losses since bot start.
@@ -110,6 +108,17 @@ class RiskManager:
         """Задаёт баланс начала дня (после синхронизации с биржей) и сохраняет его."""
         self._day_start_balance = balance
         self._save_day_reference()
+
+    def switch_account(self, balance: float) -> None:
+        """Сменили Paper/Live: дневной лимит считается от своего счёта.
+
+        Без этого в Live лимит считался от виртуальных $10 000 до полуночи UTC.
+        """
+        self.initial_balance = balance
+        self.day_reference_restored = False
+        self._restore_day_reference()
+        if not self.day_reference_restored:
+            self.set_day_reference(balance)
 
     def calculate_kelly_size(
         self,

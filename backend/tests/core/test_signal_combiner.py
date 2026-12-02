@@ -344,25 +344,15 @@ class TestSacOnly:
         assert len(result) == 1
         assert result[0]["action"] == "sell"
 
-    def test_sl_tp_set_correctly(self):
-        c = self._make_combiner({"action": "buy", "confidence": 0.80})
-        snap = make_snapshot(price=30000.0, atr=300.0)
-        cfg = _make_config(MIN_SIGNAL_CONFIDENCE=0.65)
-        with patch("bitbot.signals.combiner.Config", cfg):
-            result = c._sac_only([snap], balance=10000)
-        assert result[0]["stop_loss"] == pytest.approx(30000.0 - 1.5 * 300.0)
-        assert result[0]["take_profit"] == pytest.approx(30000.0 + 3.0 * 300.0)
-
-    def test_missing_atr_uses_default(self):
-        """Если atr отсутствует в снапшоте → используется price*0.02."""
-        c = self._make_combiner({"action": "buy", "confidence": 0.80})
-        snap = {"symbol": "BTC/USDT", "price": 10000.0}  # no atr
-        cfg = _make_config(MIN_SIGNAL_CONFIDENCE=0.65)
-        with patch("bitbot.signals.combiner.Config", cfg):
-            result = c._sac_only([snap], balance=10000)
-        assert len(result) == 1
-        expected_atr = 10000.0 * 0.02
-        assert result[0]["stop_loss"] == pytest.approx(10000.0 - 1.5 * expected_atr)
+    def test_stop_is_the_one_it_was_trained_with_and_no_take_profit(self):
+        for action, stop in (("buy", 28500.0), ("sell", 31500.0)):
+            c = self._make_combiner({"action": action, "confidence": 0.80})
+            c.sac.stop = 0.05
+            cfg = _make_config(MIN_SIGNAL_CONFIDENCE=0.65)
+            with patch("bitbot.signals.combiner.Config", cfg):
+                rec = c._sac_only([make_snapshot(price=30000.0)], balance=10000)[0]
+            assert rec["stop_loss"] == pytest.approx(stop)
+            assert rec["take_profit"] == 0.0  # выходит сама сеть
 
     def test_multiple_snapshots(self):
         """Несколько снапшотов — каждый обрабатывается."""
@@ -592,7 +582,7 @@ class TestHybrid:
         cfg = _make_config(MIN_SIGNAL_CONFIDENCE=0.65)
         with patch("bitbot.signals.combiner.Config", cfg):
             result = await_sync(combiner._hybrid([make_snapshot()], balance=10000))
-        assert "AI silent" in result[0]["reasoning"]
+        assert "AI промолчал" in result[0]["reasoning"]
 
     def test_hybrid_strategy_includes_hybrid_prefix(
         self, combiner, mock_ai, mock_dqn_signal

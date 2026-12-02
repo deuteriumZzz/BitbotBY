@@ -362,6 +362,24 @@ class TradeHistory:
             await self._run_db(_write)
             return pnl
 
+    async def paper_result(self) -> float:
+        """Итог всех сделок для счёта Paper: закрытые, части открытых, комиссии за вход.
+
+        Залог открытых позиций сюда не входит — его знает тот, кто ведёт позиции.
+        """
+
+        def _read() -> float:
+            row = self._conn.execute(
+                "SELECT COALESCE(SUM(CASE WHEN status = 'closed' THEN pnl ELSE "
+                "realized_pnl - (commission - partial_fees) "
+                "* (1 - closed_qty / quantity) END), 0) FROM trades "
+                "WHERE status IN ('closed', 'open') AND quantity > 0"
+            ).fetchone()
+            return float(row[0] or 0.0)
+
+        async with self._lock:
+            return float(await self._run_db(_read))
+
     async def get_open_trades(self) -> list[Dict]:
         """
         Возвращает все сделки со статусом 'open' — используется для сверки

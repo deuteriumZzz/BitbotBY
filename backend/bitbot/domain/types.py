@@ -40,6 +40,9 @@ class PositionRecord(TypedDict, total=False):
 
     # Снэпшот сохраняется при закрытии для буфера опыта SAC
     snap: Optional[Dict[str, Any]]
+    # Профиль монет и рынок на момент входа — чей это опыт
+    profile: str
+    market_type: str
 
     # Записывается при открытии для атрибуции PnL и диагностики сайзинга
     balance_at_entry: float
@@ -52,6 +55,16 @@ class PositionRecord(TypedDict, total=False):
     # чтобы предотвратить двойное исполнение.
     exchange_sl_id: Optional[str]
     exchange_tp_id: Optional[str]
+
+    trailing: bool  # False — трейлинг для этой сделки выключен
+
+    # {"regime"|"funding": было ли против позиции уже при входе}. То, что было,
+    # её не закрывает, пока не пройдёт и не появится снова.
+    against_at_entry: Dict[str, bool]
+
+    # Объём, который нейросеть считает полной сделкой (долей 1.0). Есть только у сделок,
+    # которые открыла она: по нему видно, какая часть ещё держится.
+    sac_full_qty: float
 
     # УЛУЧШЕНИЕ 3: флаг частичного тейк-профита — True после первого закрытия 50%
     partial_tp_triggered: bool
@@ -78,3 +91,8 @@ TRUSTED_PREFIX = "tg:"
 def is_trusted(pos: Any) -> bool:
     """Позиция по доверенному каналу: её закрывают только SL, TP и трейлинг."""
     return bool(pos) and str(pos.get("strategy") or "").startswith(TRUSTED_PREFIX)
+
+
+def is_sac_trade(pos: Any) -> bool:
+    """Сделку открыла нейросеть (сама или вместе с AI) — она её и ведёт."""
+    return float((pos or {}).get("sac_full_qty") or 0.0) > 0.0

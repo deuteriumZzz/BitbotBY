@@ -35,6 +35,31 @@ def test_prompt_v2_hides_balance_and_threshold_and_asks_case_against():
     assert '"trades":[]' in prompt  # пустой список сделок — нормальный ответ
 
 
+@pytest.mark.parametrize("forecast_prompt", [True, False])
+@pytest.mark.parametrize(
+    "market,profile,expect,avoid",
+    [
+        ("spot", "bluechip", ["SPOT", "BLUECHIP", "15m"], "FUTURES"),
+        ("linear", "meme", ["FUTURES", "MEME", "3m"], "SPOT"),
+    ],
+)
+def test_prompt_names_the_market_and_the_coin_profile(
+    forecast_prompt, market, profile, expect, avoid
+):
+    ai, cfg = _ai()
+    cfg.AI_FORECAST_PROMPT = forecast_prompt
+    rc = MagicMock()
+    rc.get_market_type.return_value = market
+    rc.get_market_profile.return_value = profile
+    rc.get_timeframe.return_value = "3m" if profile == "meme" else "15m"
+    rc.get_signal_confidence.return_value = 0.6
+    rc.get_disabled_strategies.return_value = set()
+    ai._runtime_config = rc
+    with patch("bitbot.ai.analyzer.Config", cfg):
+        prompt = ai._build_prompt([{"symbol": "SOL/USDT", "price": 150.0}], 100.0)
+    assert all(x in prompt for x in expect) and avoid not in prompt
+
+
 def test_parse_v2_keeps_forecasts_and_turns_p_win_into_confidence():
     ai, cfg = _ai()
     raw = json.dumps(

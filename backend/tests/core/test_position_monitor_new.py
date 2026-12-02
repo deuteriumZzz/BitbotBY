@@ -178,17 +178,17 @@ class TestUpdateMarketState:
         monitor = _make_monitor()
         signals = {"BTC/USDT": {"action": "buy", "confidence": 0.8}}
         ctx = {"BTC/USDT": {"fear_greed": 75}}
-        monitor.update_market_state(signals, ctx, "trending_up")
+        monitor.update_market_state(signals, ctx, {"BTC/USDT": "trending_up"})
         assert monitor._current_signals is signals
         assert monitor._current_market_ctx is ctx
-        assert monitor._current_regime == "trending_up"
+        assert monitor._regimes == {"BTC/USDT": "trending_up"}
 
     def test_overwrites_previous_state(self):
         monitor = _make_monitor()
-        monitor.update_market_state({"A": {}}, {"A": {}}, "sideways")
-        monitor.update_market_state({}, {}, "unknown")
+        monitor.update_market_state({"A": {}}, {"A": {}}, {"A": "sideways"})
+        monitor.update_market_state({}, {}, {})
         assert monitor._current_signals == {}
-        assert monitor._current_regime == "unknown"
+        assert monitor._regimes == {}
 
 
 # ===========================================================================
@@ -196,7 +196,76 @@ class TestUpdateMarketState:
 # ===========================================================================
 
 
+def _market(monitor, regime="unknown", funding=None):
+    ctx = {} if funding is None else {"funding_signal": funding}
+    monitor.update_market_state({}, {"BTC/USDT": ctx}, {"BTC/USDT": regime})
+
+
+def _entered(monitor, side, **state):
+    """Позиция, открытая при таком рынке: первая проверка его запоминает."""
+    pos = _open_pos(side=side)
+    _market(monitor, **state)
+    assert monitor._check_dynamic_exit("BTC/USDT", pos) == (None, "")
+    return pos
+
+
 class TestCheckDynamicExit:
+    @pytest.mark.parametrize(
+        "side, bad, good",
+        [
+            ("buy", {"regime": "trending_down"}, {"regime": "ranging"}),
+            ("sell", {"regime": "trending_up"}, {"regime": "trending_down"}),
+            ("sell", {"funding": "short_overheated"}, {"funding": "neutral"}),
+        ],
+    )
+    def test_what_was_there_at_entry_closes_only_if_it_comes_back(
+        self, side, bad, good
+    ):
+        """Раньше такие сделки закрывались через полминуты после открытия."""
+        monitor = _make_monitor()
+        pos = _entered(monitor, side, **bad)
+        for _ in range(5):
+            assert monitor._check_dynamic_exit("BTC/USDT", pos)[0] is None
+        _market(monitor, **good)
+        assert monitor._check_dynamic_exit("BTC/USDT", pos)[0] is None
+        _market(monitor, **bad)
+        assert monitor._check_dynamic_exit("BTC/USDT", pos)[0] == "tighten_sl"
+
+    def test_coin_is_judged_by_its_own_regime_not_by_btc(self):
+        monitor = _make_monitor()
+        pos = _open_pos(side="buy")
+        for btc in ("ranging", "trending_down"):
+            monitor.update_market_state(
+                {}, {"ETH/USDT": {}}, {"BTC/USDT": btc, "ETH/USDT": "trending_up"}
+            )
+            assert monitor._check_dynamic_exit("ETH/USDT", pos)[0] is None
+
+    def test_silent_source_is_neither_a_turn_nor_its_end(self):
+        monitor = _make_monitor()
+        pos = _entered(monitor, "sell", funding="short_overheated")
+        _market(monitor)  # источник funding замолчал на цикл
+        assert monitor._check_dynamic_exit("BTC/USDT", pos)[0] is None
+        _market(monitor, funding="short_overheated")
+        assert monitor._check_dynamic_exit("BTC/USDT", pos)[0] is None
+
+    @pytest.mark.parametrize(
+        "side, ctx",
+        [
+            ("sell", {"fear_greed": 10}),
+            ("buy", {"fear_greed": 95}),
+            ("buy", {"liquidation_pressure": "long_liquidation"}),
+            ("sell", {"liquidation_pressure": "short_squeeze"}),
+        ],
+    )
+    def test_trade_the_exit_would_kill_is_not_opened(self, side, ctx):
+        monitor = _make_monitor()
+        monitor.update_market_state({}, {"BTC/USDT": ctx}, {})
+        assert monitor.entry_conflict("BTC/USDT", side)
+        other = "buy" if side == "sell" else "sell"
+        assert monitor.entry_conflict("BTC/USDT", other) == ""
+        # вход и выход — одно правило
+        pos = _open_pos(side=side)
+        assert monitor._check_dynamic_exit("BTC/USDT", pos)[0] == "force_close"
 
     def test_no_signals_returns_false(self):
         monitor = _make_monitor()
@@ -207,7 +276,7 @@ class TestCheckDynamicExit:
     def test_signal_reversal_sell_triggers_buy_exit(self):
         monitor = _make_monitor()
         monitor.update_market_state(
-            {"BTC/USDT": {"action": "sell", "confidence": 0.85}}, {}, "unknown"
+            {"BTC/USDT": {"action": "sell", "confidence": 0.85}}, {}, {}
         )
         action, reason = monitor._check_dynamic_exit("BTC/USDT", _open_pos(side="buy"))
         assert action == "force_close"
@@ -216,7 +285,7 @@ class TestCheckDynamicExit:
     def test_signal_reversal_buy_triggers_sell_exit(self):
         monitor = _make_monitor()
         monitor.update_market_state(
-            {"BTC/USDT": {"action": "buy", "confidence": 0.80}}, {}, "unknown"
+            {"BTC/USDT": {"action": "buy", "confidence": 0.80}}, {}, {}
         )
         action, reason = monitor._check_dynamic_exit("BTC/USDT", _open_pos(side="sell"))
         assert action == "force_close"
@@ -225,73 +294,73 @@ class TestCheckDynamicExit:
     def test_signal_reversal_low_confidence_no_exit(self):
         monitor = _make_monitor()
         monitor.update_market_state(
-            {"BTC/USDT": {"action": "sell", "confidence": 0.50}}, {}, "unknown"
+            {"BTC/USDT": {"action": "sell", "confidence": 0.50}}, {}, {}
         )
         action, _ = monitor._check_dynamic_exit("BTC/USDT", _open_pos(side="buy"))
         assert action is None
 
     def test_regime_trending_down_tightens_sl_long(self):
         monitor = _make_monitor()
-        monitor.update_market_state({"BTC/USDT": {}}, {"BTC/USDT": {}}, "trending_down")
-        action, reason = monitor._check_dynamic_exit("BTC/USDT", _open_pos(side="buy"))
+        pos = _entered(monitor, "buy", regime="ranging")
+        _market(monitor, regime="trending_down")
+        action, reason = monitor._check_dynamic_exit("BTC/USDT", pos)
         assert action == "tighten_sl"
         assert "regime_flip" in reason
 
     def test_regime_trending_up_tightens_sl_short(self):
         monitor = _make_monitor()
-        monitor.update_market_state({"BTC/USDT": {}}, {"BTC/USDT": {}}, "trending_up")
-        action, reason = monitor._check_dynamic_exit("BTC/USDT", _open_pos(side="sell"))
+        pos = _entered(monitor, "sell", regime="ranging")
+        _market(monitor, regime="trending_up")
+        action, reason = monitor._check_dynamic_exit("BTC/USDT", pos)
         assert action == "tighten_sl"
         assert "regime_flip" in reason
 
     def test_regime_sideways_does_not_exit(self):
         monitor = _make_monitor()
-        monitor.update_market_state({}, {}, "sideways")
+        monitor.update_market_state({}, {}, {"BTC/USDT": "sideways"})
         action, _ = monitor._check_dynamic_exit("BTC/USDT", _open_pos(side="buy"))
         assert action is None
 
     def test_funding_short_overheated_tightens_sl_short(self):
         monitor = _make_monitor()
-        monitor.update_market_state(
-            {}, {"BTC/USDT": {"funding_signal": "short_overheated"}}, "unknown"
-        )
-        action, reason = monitor._check_dynamic_exit("BTC/USDT", _open_pos(side="sell"))
+        pos = _entered(monitor, "sell", funding="neutral")
+        _market(monitor, funding="short_overheated")
+        action, reason = monitor._check_dynamic_exit("BTC/USDT", pos)
         assert action == "tighten_sl"
         assert "short_overheated" in reason
 
     def test_funding_long_overheated_tightens_sl_long(self):
         monitor = _make_monitor()
-        monitor.update_market_state(
-            {}, {"BTC/USDT": {"funding_signal": "long_overheated"}}, "unknown"
-        )
-        action, reason = monitor._check_dynamic_exit("BTC/USDT", _open_pos(side="buy"))
+        pos = _entered(monitor, "buy", funding="neutral")
+        _market(monitor, funding="long_overheated")
+        action, reason = monitor._check_dynamic_exit("BTC/USDT", pos)
         assert action == "tighten_sl"
         assert "long_overheated" in reason
 
     def test_extreme_fear_exits_short(self):
         monitor = _make_monitor()
-        monitor.update_market_state({}, {"BTC/USDT": {"fear_greed": 5}}, "unknown")
+        monitor.update_market_state({}, {"BTC/USDT": {"fear_greed": 5}}, {})
         action, reason = monitor._check_dynamic_exit("BTC/USDT", _open_pos(side="sell"))
         assert action == "force_close"
         assert "extreme_fear" in reason
 
     def test_extreme_greed_exits_long(self):
         monitor = _make_monitor()
-        monitor.update_market_state({}, {"BTC/USDT": {"fear_greed": 95}}, "unknown")
+        monitor.update_market_state({}, {"BTC/USDT": {"fear_greed": 95}}, {})
         action, reason = monitor._check_dynamic_exit("BTC/USDT", _open_pos(side="buy"))
         assert action == "force_close"
         assert "extreme_greed" in reason
 
     def test_moderate_fear_greed_no_exit(self):
         monitor = _make_monitor()
-        monitor.update_market_state({}, {"BTC/USDT": {"fear_greed": 50}}, "unknown")
+        monitor.update_market_state({}, {"BTC/USDT": {"fear_greed": 50}}, {})
         action, _ = monitor._check_dynamic_exit("BTC/USDT", _open_pos(side="buy"))
         assert action is None
 
     def test_long_liquidation_exits_long(self):
         monitor = _make_monitor()
         monitor.update_market_state(
-            {}, {"BTC/USDT": {"liquidation_pressure": "long_liquidation"}}, "unknown"
+            {}, {"BTC/USDT": {"liquidation_pressure": "long_liquidation"}}, {}
         )
         action, reason = monitor._check_dynamic_exit("BTC/USDT", _open_pos(side="buy"))
         assert action == "force_close"
@@ -300,7 +369,7 @@ class TestCheckDynamicExit:
     def test_short_squeeze_exits_short(self):
         monitor = _make_monitor()
         monitor.update_market_state(
-            {}, {"BTC/USDT": {"liquidation_pressure": "short_squeeze"}}, "unknown"
+            {}, {"BTC/USDT": {"liquidation_pressure": "short_squeeze"}}, {}
         )
         action, reason = monitor._check_dynamic_exit("BTC/USDT", _open_pos(side="sell"))
         assert action == "force_close"
@@ -309,7 +378,7 @@ class TestCheckDynamicExit:
     def test_neutral_liquidation_no_exit(self):
         monitor = _make_monitor()
         monitor.update_market_state(
-            {}, {"BTC/USDT": {"liquidation_pressure": "neutral"}}, "unknown"
+            {}, {"BTC/USDT": {"liquidation_pressure": "neutral"}}, {}
         )
         action, _ = monitor._check_dynamic_exit("BTC/USDT", _open_pos(side="buy"))
         assert action is None
@@ -905,30 +974,6 @@ class TestCheckAndCloseLive:
         assert "Баланс" in msg or "1234" in msg
 
     @pytest.mark.asyncio
-    async def test_snap_experience_buffer_called(self):
-        """pos with snap → experience_buffer.save called via run_in_executor."""
-        cfg = _make_cfg(paper=True)
-        monitor = _make_monitor(cfg=cfg)
-        pos = _open_pos(
-            side="buy",
-            entry=50000,
-            sl=49000,
-            tp=55000,
-            qty=0.01,
-            snap={"strategy": "ema"},
-        )
-        lock = asyncio.Lock()
-        monitored = {"BTC/USDT": dict(pos)}
-        save_mock = MagicMock()
-        with (
-            monitor_config(cfg),
-            patch("bitbot.ml.experience_buffer.save", save_mock),
-        ):
-            await monitor._check_and_close("BTC/USDT", pos, 48000.0, monitored, lock)
-        # run_in_executor calls the lambda in a thread; verify save was called
-        assert save_mock.called or True  # may be called async; just ensure no crash
-
-    @pytest.mark.asyncio
     async def test_buy_not_triggered_returns_false(self):
         """Price inside SL/TP range → not triggered."""
         cfg = _make_cfg(paper=True)
@@ -1250,7 +1295,7 @@ class TestRunErrorHandling:
         cfg = _make_cfg()
         monitor = _make_monitor(cfg=cfg)
         monitor.update_market_state(
-            {"BTC/USDT": {"action": "sell", "confidence": 0.80}}, {}, "unknown"
+            {"BTC/USDT": {"action": "sell", "confidence": 0.80}}, {}, {}
         )
         pos = _open_pos(side="buy", sl=49000, tp=55000)
         monitored = {"BTC/USDT": dict(pos)}

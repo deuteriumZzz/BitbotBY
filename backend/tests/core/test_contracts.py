@@ -15,6 +15,7 @@ from bitbot.domain.trading_modes import (
     all_readiness,
     readiness,
     requires_sac,
+    uses_sac,
 )
 from bitbot.signals.combiner import SignalCombiner
 from bitbot.storage.decision_ledger import DecisionLedger
@@ -126,23 +127,23 @@ def test_readiness_matrix() -> None:
         REASON_AI_UNAVAILABLE,
     )
     assert readiness("dqn", sac_loaded=False) == (False, REASON_SAC_MISSING)
-    assert readiness("hybrid", sac_loaded=False) == (False, REASON_SAC_MISSING)
+    # Hybrid без SAC — это AI: голос сеть получает, только когда докажет точность
+    assert readiness("hybrid", sac_loaded=False) == (True, "")
     assert readiness("hybrid", sac_loaded=True) == (True, "")
     assert readiness("nope", sac_loaded=True) == (False, REASON_UNKNOWN_MODE)
 
 
 def test_requires_sac_only_for_sac_modes() -> None:
-    assert {m for m in ("local", "ai", "dqn", "hybrid") if requires_sac(m)} == {
-        "dqn",
-        "hybrid",
-    }
+    modes = ("local", "ai", "dqn", "hybrid")
+    assert {m for m in modes if requires_sac(m)} == {"dqn"}
+    assert {m for m in modes if uses_sac(m)} == {"dqn", "hybrid"}
     assert requires_sac("unknown") is False
 
 
 def test_all_readiness_covers_every_mode() -> None:
     state = all_readiness(sac_loaded=False)
     assert set(state) == {"local", "ai", "dqn", "hybrid"}
-    assert state["hybrid"] == {"ready": False, "reason": REASON_SAC_MISSING}
+    assert state["dqn"] == {"ready": False, "reason": REASON_SAC_MISSING}
 
 
 # ── Подключение к боту и журналу ──────────────────────────────────────────────
@@ -179,7 +180,7 @@ def test_bot_state_exposes_mode_readiness() -> None:
     bot._runtime_config = MagicMock()
     bot._runtime_config.get_disabled_strategies.return_value = set()
     state = {"mode_readiness": bot._mode_readiness()}
-    assert state["mode_readiness"]["hybrid"] == {
+    assert state["mode_readiness"]["dqn"] == {
         "ready": False,
         "reason": REASON_SAC_MISSING,
     }

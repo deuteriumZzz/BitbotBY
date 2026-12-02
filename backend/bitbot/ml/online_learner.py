@@ -1,401 +1,176 @@
-"""
-Онлайн-обучение SAC-модели в процессе торговли.
+"""Автоматическое переобучение SAC: раз в N закрытых сделок профиля.
 
-Три режима (выбирается настройкой ONLINE_LEARNING_MODE):
+Режимы (`ONLINE_LEARNING_MODE`, меняется в приложении сразу):
+  disabled — модель меняется только кнопками в «Обучении»;
+  periodic — каждые `ONLINE_LEARNING_TRIGGER` сделок модель учится заново в фоне.
 
-  disabled  — автообучение выключено. Модель не меняется пока не запустить
-              «./bitbot job train» вручную.
-
-  online    — gradient steps сразу после каждой закрытой сделки (Режим A).
-              ⚠ РИСКОВАННО: 3–5 стопов подряд могут испортить модель и
-              заставить бота «выключиться» из торговли. Только для экспериментов.
-              Рекомендуется: ONLINE_LEARNING_GRADIENT_STEPS ≤ 50.
-
-  periodic  — полное переобучение в фоновом потоке каждые N закрытых сделок
-              (Режим B). ✅ РЕКОМЕНДУЕТСЯ для продакшна.
-              Новая модель горячо подменяет старую без остановки бота.
-              ONLINE_LEARNING_TRIGGER=50 означает переобучение раз в 50 сделок.
-
-  hybrid    — periodic + динамические веса стратегий в реальном времени
-              (Режим C). Быстрый фидбек: если ema_crossover даёт стопы —
-              его confidence понижается сразу, не дожидаясь переобучения.
-              Рекомендуется: запускать только после 200+ накопленных сделок.
-
-Порядок перехода (рекомендация):
-  1. paper trading 2–4 недели → накопить 100+ сделок
-  2. ONLINE_LEARNING_MODE=periodic
-  3. После 500+ сделок → ONLINE_LEARNING_MODE=hybrid
-  4. ONLINE_LEARNING_MODE=online — только для исследований, не для реального капитала
+Новая модель заменяет прежнюю, только если прошла проверку и обыграла прежнюю на тех же монетах
+и днях. Любая замена снова ждёт допуска владельца (см. model_registry). Монеты, модель и
+счётчик сделок — свои у каждого профиля и рынка.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
-from collections import defaultdict, deque
-from typing import Any, Dict
+from collections import defaultdict
+from typing import Any, Awaitable, Callable, Dict, Optional
 
-from bitbot.config import entrypoints
-from bitbot.config.runtime import child_env
+from bitbot.config import entrypoints, keys
+from bitbot.config.runtime import (
+    active_market_type,
+    active_profile,
+    child_env,
+    sac_model_path,
+    train_env,
+)
 from bitbot.config.settings import Config
+from bitbot.infra.heavy_job import limit_env, lower_priority
 
 logger = logging.getLogger(__name__)
 
-_WEIGHT_KEY_PREFIX = "strategy_weight:"
-_WEIGHT_WINDOW = 20  # последних N сделок для расчёта веса стратегии
+JOB_TTL = 6 * 3600
+
+
+def is_better(res: Dict[str, Any]) -> bool:
+    """Заменять ли модель: прошла проверку и лучше прежней на тех же данных."""
+    if not res.get("passed"):
+        return False
+    prev = res.get("prev_pct")
+    return prev is None or float(res.get("cmp_pct", 0.0)) > float(prev)
 
 
 class OnlineLearner:
-    """
-    Управляет автоматическим обучением SAC-модели по мере накопления сделок.
-
-    Использование:
-        learner = OnlineLearner(redis_client=bot.redis)
-        # После закрытия позиции:
-        await learner.on_trade_closed(symbol, side, pnl_pct, strategy="ema_crossover")
-    """
-
-    def __init__(self, redis_client: Any = None) -> None:
-        self._mode = Config.ONLINE_LEARNING_MODE
-        self._trigger = Config.ONLINE_LEARNING_TRIGGER
-        self._gradient_steps = Config.ONLINE_LEARNING_GRADIENT_STEPS
-        self._redis = redis_client
-
-        self._closed_count = 0
-        self._is_training = False
-        self._training_lock = asyncio.Lock()
-        self._background_tasks: set = set()
-
-        # Для режима hybrid: скользящее окно результатов по каждой стратегии
-        self._strategy_results: Dict[str, deque] = defaultdict(
-            lambda: deque(maxlen=_WEIGHT_WINDOW)
-        )
-
-        if self._mode == "disabled":
-            logger.info("OnlineLearner: отключён (ONLINE_LEARNING_MODE=disabled)")
-        elif self._mode == "online":
-            logger.warning(
-                "OnlineLearner: режим ONLINE — gradient steps после каждой сделки. "
-                "ВНИМАНИЕ: нестабильно при серии убытков!"
-            )
-        elif self._mode == "periodic":
-            logger.info(
-                "OnlineLearner: режим PERIODIC — переобучение каждые %d сделок",
-                self._trigger,
-            )
-        elif self._mode == "hybrid":
-            logger.info(
-                "OnlineLearner: режим HYBRID — periodic + динамические веса стратегий"
-            )
-        else:
-            logger.warning(
-                "OnlineLearner: неизвестный режим %r — используется 'periodic'",
-                self._mode,
-            )
-            self._mode = "periodic"
-
-    async def on_trade_closed(
+    def __init__(
         self,
-        symbol: str,
-        side: str,
-        pnl_pct: float,
-        strategy: str = "unknown",
+        redis_client: Any = None,
+        notify: Optional[Callable[[str], Awaitable[Any]]] = None,
     ) -> None:
-        """
-        Вызывается PositionMonitor после закрытия каждой позиции.
+        self._redis = redis_client
+        self._notify = notify
+        self._counts: Dict[str, int] = defaultdict(int)
+        self._task: "asyncio.Task[None] | None" = None
 
-        :param symbol:   Торговая пара, напр. 'BTC/USDT'.
-        :param side:     'buy' или 'sell'.
-        :param pnl_pct:  Доходность сделки (-0.05 = −5%, 0.03 = +3%).
-        :param strategy: Источник сигнала для режима hybrid.
-        """
-        if self._mode == "disabled":
+    async def on_trade_closed(self, profile: str = "", market: str = "") -> None:
+        """Сделка закрыта: считаем её профилю и рынку, где она была открыта."""
+        mode = self._live("ONLINE_LEARNING_MODE", Config.ONLINE_LEARNING_MODE)
+        if mode != "periodic":
             return
-
-        self._closed_count += 1
-        is_win = pnl_pct > 0
-        logger.debug(
-            "OnlineLearner: сделка #%d %s %s pnl=%.2f%% (%s)",
-            self._closed_count,
-            symbol,
-            side,
-            pnl_pct * 100,
-            "WIN" if is_win else "LOSS",
+        every = max(
+            1,
+            int(self._live("ONLINE_LEARNING_TRIGGER", Config.ONLINE_LEARNING_TRIGGER)),
         )
-
-        if self._mode == "online":
-            await self._online_update()
-
-        elif self._mode == "periodic":
-            await self._periodic_retrain_if_needed()
-
-        elif self._mode == "hybrid":
-            self._record_strategy_result(strategy, is_win)
-            await self._sync_strategy_weights()
-            await self._periodic_retrain_if_needed()
-
-    def get_strategy_weight(self, strategy: str) -> float:
-        """
-        Возвращает множитель confidence для стратегии (только в режиме hybrid).
-
-        Диапазон: 0.5 (плохая стратегия) — 1.5 (хорошая).
-        Возвращает 1.0 если режим не hybrid или данных < 5 сделок.
-
-        :param strategy: Название стратегии.
-        :return: Множитель для confidence сигнала.
-        """
-        if self._mode != "hybrid":
-            return 1.0
-
-        if self._redis:
-            try:
-                val = self._redis.redis_client.get(f"{_WEIGHT_KEY_PREFIX}{strategy}")
-                if val is not None:
-                    return float(val)
-            except Exception:
-                pass
-
-        return self._compute_weight(strategy)
-
-    # ─────────────────────────── private ────────────────────────────────────
-
-    async def _online_update(self) -> None:
-        """
-        Режим A: немедленные gradient steps после каждой сделки.
-
-        ⚠ Загружает модель, добавляет последние опыты и делает
-        ONLINE_LEARNING_GRADIENT_STEPS шагов градиента.
-        Пропускается если модель не найдена или идёт другое обучение.
-        """
-        if self._is_training:
-            logger.debug("OnlineLearner [online]: обучение уже идёт — пропускаем")
+        profile, market = profile or active_profile(), market or active_market_type()
+        count = self._count_trade(profile, market)
+        if count % every or (self._task and not self._task.done()):
             return
-        if not os.path.exists(Config.SAC_MODEL_PATH):
-            logger.debug(
-                "OnlineLearner [online]: модель не найдена (%s) — пропускаем",
-                Config.SAC_MODEL_PATH,
-            )
-            return
+        logger.info("Автообучение: %d сделок профиля %s, начинаю", count, profile)
+        self._task = asyncio.create_task(self._retrain(profile, market, count, every))
 
-        async with self._training_lock:
-            self._is_training = True
-            try:
-                loop = asyncio.get_running_loop()
-                steps = self._gradient_steps
-                await loop.run_in_executor(None, self._run_online_update, steps)
-            finally:
-                self._is_training = False
-
-    async def _periodic_retrain_if_needed(self) -> None:
-        """
-        Режим B: полное переобучение каждые ONLINE_LEARNING_TRIGGER сделок.
-
-        Запускается в фоновом потоке — не блокирует торговый цикл.
-        Новая модель горячо подменяет старую через атомарный os.replace().
-        """
-        if self._closed_count % self._trigger != 0:
-            return
-        if self._is_training:
-            logger.info("OnlineLearner [periodic]: переобучение уже идёт — пропускаем")
-            return
-
-        logger.info(
-            "OnlineLearner [periodic]: триггер на %d сделках — запускаем переобучение",
-            self._closed_count,
-        )
-
-        # Fire-and-forget: не блокируем вызывающую корутину (position monitor)
-        self._is_training = True
-        task = asyncio.create_task(self._background_retrain())
-        self._background_tasks.add(task)
-        task.add_done_callback(self._background_tasks.discard)
-
-    def _get_train_top_n(self) -> int:
-        """Читает train_top_n из Redis — учитывает изменения из Telegram."""
+    def _live(self, key: str, default: Any) -> Any:
+        """Значение, выбранное в приложении; не выбирали — то, с чем бот запущен."""
         try:
-            from bitbot.config.runtime import RuntimeConfig
-
-            rc = RuntimeConfig(redis_client=self._redis)
-            return rc.get_train_top_n()
+            raw = self._redis.redis_client.get(f"{keys.HOT_PREFIX}{key}")
+            raw = raw.decode() if isinstance(raw, bytes) else raw
+            return json.loads(raw) if isinstance(raw, str) else default
         except Exception:
-            return int(os.environ.get("TRAIN_TOP_N", "20"))
+            return default
 
-    async def _background_retrain(self) -> None:
-        """Запускает _run_full_retrain в thread executor, не блокируя event loop."""
+    def _count_trade(self, profile: str, market: str) -> int:
+        """Сколько сделок профиля закрыто; счёт переживает перезапуск бота."""
+        name = f"{profile or 'default'}:{market}"
         try:
-            loop = asyncio.get_running_loop()
-            await loop.run_in_executor(None, self._run_full_retrain)
+            return int(self._redis.redis_client.incr(keys.ONLINE_TRADES_PREFIX + name))
+        except Exception:  # без Redis — счёт до перезапуска
+            self._counts[name] += 1
+            return self._counts[name]
+
+    async def _retrain(self, profile: str, market: str, count: int, every: int) -> None:
+        from bitbot.config.runtime import RuntimeConfig
+
+        rc = RuntimeConfig(redis_client=self._redis)
+        # Замок общий с кнопкой «Обучить»: два обучения одновременно не идут.
+        if not rc.try_start_job("sac", "auto", JOB_TTL):
+            logger.info("Автообучение: другое обучение уже идёт — пропускаю")
+            return
+        try:
+            res = await self._train(rc, profile, market)
+            await self._tell(self._swap(res, profile, market), res, count, every)
+        except Exception as exc:
+            logger.error("Автообучение не удалось: %s", exc)
         finally:
-            self._is_training = False
+            rc.end_job("sac")
+            self._clean(profile, market)
 
-    def _run_online_update(self, gradient_steps: int) -> None:
-        """Синхронный: загружает модель и делает N gradient steps из experience buffer."""  # noqa: E501
-        try:
-            from stable_baselines3 import SAC  # type: ignore[import]
+    @staticmethod
+    def _new_path(profile: str, market: str) -> str:
+        return sac_model_path(profile, market)[: -len(".zip")] + "_new.zip"
 
-            from bitbot.ml.train_sac import _finetune_on_experiences, _load_norm_stats
+    async def _train(self, rc: Any, profile: str, market: str) -> Dict[str, Any]:
+        proc = await asyncio.create_subprocess_exec(
+            *entrypoints.python_m(entrypoints.TRAIN_SAC),
+            env=limit_env(
+                {
+                    **os.environ,
+                    **child_env(),
+                    "PYTHONPATH": entrypoints.package_root(),
+                    **train_env(profile, market),
+                    "TRAIN_TOP_N": str(rc.get_train_top_n()),
+                    "TOTAL_TIMESTEPS": str(rc.hot("TOTAL_TIMESTEPS") or 50_000),
+                    "TRAIN_MIN_CANDLES": str(rc.hot("TRAIN_MIN_CANDLES") or 2880),
+                    "SAC_MODEL_PATH": self._new_path(profile, market),
+                    "SAC_PREV_MODEL_PATH": sac_model_path(profile, market),
+                }
+            ),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            preexec_fn=lower_priority(),
+        )
+        out, err = await proc.communicate()
+        for line in out.decode(errors="replace").splitlines():
+            if line.startswith("TRAIN_RESULT:"):
+                return dict(json.loads(line[len("TRAIN_RESULT:") :]))
+        raise RuntimeError(err.decode(errors="replace")[-300:] or "обучение без итога")
 
-            model = SAC.load(Config.SAC_MODEL_PATH)
-            norm_stats = _load_norm_stats(Config.SAC_MODEL_PATH)
-            _finetune_on_experiences(model, norm_stats)
-            tmp = Config.SAC_MODEL_PATH + ".online_tmp"
-            model.save(tmp)
-            os.replace(tmp, Config.SAC_MODEL_PATH)
-            logger.info(
-                "OnlineLearner [online]: gradient steps выполнено, модель сохранена"
+    def _swap(self, res: Dict[str, Any], profile: str, market: str) -> bool:
+        """Ставит новую модель на место прежней, если она лучше."""
+        from bitbot.ml.model_registry import register_trained
+        from bitbot.ml.train_sac import backup_model, meta_path
+
+        new, current = self._new_path(profile, market), sac_model_path(profile, market)
+        if not is_better(res) or not os.path.exists(new):
+            return False
+        backup_model(current)
+        os.replace(meta_path(new), meta_path(current))
+        os.replace(new, current)
+        register_trained(current, profile, res)
+        return True
+
+    async def _tell(
+        self, swapped: bool, res: Dict[str, Any], count: int, every: int
+    ) -> None:
+        prev = res.get("prev_pct")
+        text = f"SAC {res.get('cmp_pct', res.get('sac_pct', 0.0)):+.1f}%" + (
+            f", прежняя {prev:+.1f}%" if prev is not None else ""
+        )
+        logger.info(
+            "Автообучение: %s, %s", "заменена" if swapped else "отклонена", text
+        )
+        if self._notify is not None:
+            await self._notify(
+                f"✅ Модель стала лучше ({count} сделок): {text}\nЖдёт вашего допуска: "
+                "Обучение → Допуск к торговле"
+                if swapped
+                else f"➖ Новая модель не лучше прежней ({count} сделок): {text}\n"
+                f"Оставлена прежняя. Повтор через {every} сделок"
             )
-        except ImportError:
-            logger.warning(
-                "OnlineLearner [online]: stable_baselines3 не установлен — пропускаем"
-            )
-        except Exception as exc:
-            logger.error("OnlineLearner [online] ошибка: %s", exc)
 
-    # Порог: новая модель должна быть не хуже Buy&Hold минус эта дельта.
-    # 0 — модель хуже Buy&Hold не подменяет текущую (раньше допускалось -10 п.п.).
-    _RETRAIN_REJECT_DELTA = 0.0
+    def _clean(self, profile: str, market: str) -> None:
+        from bitbot.ml.train_sac import meta_path
 
-    def _run_full_retrain(self) -> None:
-        """Синхронный: полный ретрейн через subprocess с горячей подменой модели.
-
-        Парсит TRAIN_RESULT из stdout и заменяет модель только если
-        SAC >= Buy&Hold - _RETRAIN_REJECT_DELTA. Иначе оставляет текущую.
-        """
-        import json
-        import subprocess
-
-        tmp_path = Config.SAC_MODEL_PATH + ".new"
-        try:
-            mode = child_env()  # профиль, рынок, файл опыта — как сейчас у бота
-            env = {
-                "PATH": os.environ.get("PATH", ""),
-                "PYTHONPATH": os.environ.get("PYTHONPATH", ""),
-                "HOME": os.environ.get("HOME", ""),
-                "SAC_MODEL_PATH": tmp_path,
-                "SAC_PROFILE": mode["SAC_PROFILE"],
-                "MARKET_TYPE": mode["MARKET_TYPE"],
-                "PAPER_TRADING": mode["PAPER_TRADING"],
-                "TRAIN_TOP_N": str(self._get_train_top_n()),
-                "TRAIN_MIN_CANDLES": os.environ.get("TRAIN_MIN_CANDLES", "2880"),
-                "TOTAL_TIMESTEPS": os.environ.get("TOTAL_TIMESTEPS", "50000"),
-                "EXPERIENCES_PATH": mode["EXPERIENCES_PATH"],
-                "TELEGRAM_BOT_TOKEN": os.environ.get("TELEGRAM_BOT_TOKEN", ""),
-                "TELEGRAM_CHAT_ID": os.environ.get("TELEGRAM_CHAT_ID", ""),
-                "LOG_LEVEL": os.environ.get("LOG_LEVEL", "INFO"),
-            }
-
-            proc = subprocess.run(
-                entrypoints.python_m(entrypoints.TRAIN_SAC),
-                env=env,
-                capture_output=True,
-                text=True,
-                check=True,
-                timeout=7200,
-            )
-
-            # Разбираем результат бэктеста из вывода train_sac.py
-            train_result: Dict[str, Any] = {}
-            for line in proc.stdout.splitlines():
-                if line.startswith("TRAIN_RESULT:"):
-                    try:
-                        train_result = json.loads(line[len("TRAIN_RESULT:") :])
-                    except json.JSONDecodeError:
-                        pass
-                    break
-
-            sac_pct: float = train_result.get("sac_pct", 0.0)
-            bh_pct: float = train_result.get("bh_pct", 0.0)
-            accepted = sac_pct >= bh_pct - self._RETRAIN_REJECT_DELTA
-
-            if accepted:
-                bak_path = Config.SAC_MODEL_PATH + ".bak"
-                if os.path.exists(Config.SAC_MODEL_PATH):
-                    os.replace(Config.SAC_MODEL_PATH, bak_path)
-                os.replace(tmp_path, Config.SAC_MODEL_PATH)
-                logger.info(
-                    "OnlineLearner [periodic]: модель обновлена"
-                    " → SAC %.1f%% / BH %.1f%%",
-                    sac_pct,
-                    bh_pct,
-                )
-                self._notify_telegram(
-                    f"✅ *Модель обновлена* (сделок: {self._closed_count})\n"
-                    f"SAC: `{sac_pct:+.1f}%` | Buy&Hold: `{bh_pct:+.1f}%`"
-                )
-            else:
-                if os.path.exists(tmp_path):
-                    os.remove(tmp_path)
-                logger.warning(
-                    "OnlineLearner [periodic]: модель отклонена"
-                    " → SAC %.1f%% / BH %.1f%% (разница %.1f%% > порога %.1f%%)",
-                    sac_pct,
-                    bh_pct,
-                    bh_pct - sac_pct,
-                    self._RETRAIN_REJECT_DELTA,
-                )
-                self._notify_telegram(
-                    f"❌ *Модель отклонена* (сделок: {self._closed_count})\n"
-                    f"SAC: `{sac_pct:+.1f}%` хуже Buy&Hold `{bh_pct:+.1f}%`\n"
-                    f"Повтор через {self._trigger} сделок"
-                )
-
-        except Exception as exc:
-            if os.path.exists(tmp_path):
-                try:
-                    os.remove(tmp_path)
-                except OSError:
-                    pass
-            logger.error("OnlineLearner [periodic] ошибка переобучения: %s", exc)
-
-    def _notify_telegram(self, text: str) -> None:
-        """Отправляет сообщение в Telegram (синхронно, из фонового потока)."""
-        import json
-        import urllib.request
-
-        token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
-        chat_id = os.environ.get("TELEGRAM_CHAT_ID", "")
-        if not token or not chat_id:
-            return
-        try:
-            url = f"https://api.telegram.org/bot{token}/sendMessage"
-            data = json.dumps(
-                {"chat_id": chat_id, "text": text, "parse_mode": "Markdown"}
-            ).encode()
-            req = urllib.request.Request(
-                url, data=data, headers={"Content-Type": "application/json"}
-            )
-            urllib.request.urlopen(req, timeout=10)
-        except Exception as exc:
-            logger.debug("OnlineLearner: не удалось отправить Telegram: %s", exc)
-
-    def _record_strategy_result(self, strategy: str, is_win: bool) -> None:
-        """Режим C: фиксирует результат сделки для стратегии."""
-        self._strategy_results[strategy].append(1 if is_win else 0)
-
-    def _compute_weight(self, strategy: str) -> float:
-        """Вычисляет вес стратегии по скользящему win rate последних N сделок."""
-        results = self._strategy_results.get(strategy)
-        if not results or len(results) < 5:
-            return 1.0  # нет данных — нейтральный вес
-
-        win_rate = sum(results) / len(results)
-        # 0% WR → 0.5 (штраф), 50% WR → 1.0 (нейтрально), 100% WR → 1.5 (бонус)
-        return round(min(max(0.5 + win_rate, 0.5), 1.5), 3)
-
-    async def _sync_strategy_weights(self) -> None:
-        """Записывает актуальные веса стратегий в Redis."""
-        if not self._redis:
-            return
-        for strategy, results in self._strategy_results.items():
-            if len(results) < 5:
-                continue
-            weight = self._compute_weight(strategy)
-            try:
-                self._redis.redis_client.setex(
-                    f"{_WEIGHT_KEY_PREFIX}{strategy}",
-                    3600,
-                    str(weight),
-                )
-            except Exception as exc:
-                logger.debug("OnlineLearner: не удалось записать вес в Redis: %s", exc)
+        new = self._new_path(profile, market)
+        for leftover in (new, meta_path(new)):
+            if os.path.exists(leftover):
+                os.remove(leftover)

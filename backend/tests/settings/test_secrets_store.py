@@ -145,7 +145,9 @@ def test_put_valid_key_saved_without_echo(keyed):
 
 
 def test_check_validates_stored_key_without_reentry(keyed):
-    ss.save(ss.BY_ID["groq"], {"GROQ_API_KEY": GROQ_KEY}, None, "warn", "из .env", "env")
+    ss.save(
+        ss.BY_ID["groq"], {"GROQ_API_KEY": GROQ_KEY}, None, "warn", "из .env", "env"
+    )
     check = AsyncMock(return_value=("ok", "Ключ работает."))
     with (
         patch.object(ss, "validate", check),
@@ -360,3 +362,17 @@ def test_apply_secrets_strips_env_only_keys(store, monkeypatch):
     assert Cfg.BYBIT_API_KEY == "" and "BYBIT_API_KEY" not in os.environ
     assert Cfg.GROQ_API_KEY.startswith("gsk_")
     assert Cfg.DASHBOARD_API_KEY == "panel-key"  # секрет сервера — из окружения
+
+
+def test_bybit_facts_for_the_cabinet():
+    facts = ss.bybit_facts(
+        {
+            "readOnly": 0,
+            "permissions": {"Wallet": []},
+            "ips": ["1.2.3.4"],
+            "expiredAt": "1970-01-01T00:00:00Z",
+        }
+    )
+    assert facts == {"withdraw": False, "trade": True, "ip_bound": True, "until": None}
+    loose = ss.bybit_facts({"ips": ["*"], "expiredAt": "2027-03-01T10:00:00Z"})
+    assert loose["ip_bound"] is False and loose["until"] == "2027-03-01"

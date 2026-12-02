@@ -33,13 +33,8 @@ from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
 
 from bitbot.config.runtime import _MARKET_PROFILES
-from bitbot.config.settings import (
-    JUNK_BASES,
-    JUNK_PREFIXES,
-    MEME_COIN_BASES,
-    STABLECOIN_BASES,
-    Config,
-)
+from bitbot.config.runtime.active import set_active_profile
+from bitbot.config.settings import STABLECOIN_BASES, Config
 from bitbot.domain.strategies import STRATEGY_REGISTRY
 from bitbot.domain.strategies.base import BaseStrategy
 from bitbot.market.indicators import add_indicators
@@ -53,6 +48,10 @@ _CSV_CACHE_TTL = 86_400  # 24 ч
 _WARMUP = 50  # минимум свечей до первого сигнала
 _ATR_MULT = 1.5  # множитель ATR для стоп-лосса
 _RR = 2.0  # соотношение риск/доход (1:2)
+MIN_TRADES = 100  # на меньшем числе сделок удачу не отличить от преимущества
+_LIVE_WINDOW = (
+    1000  # столько свечей биржа отдаёт боту за раз: больше стратегия не видит
+)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -119,81 +118,34 @@ def _save_csv_cache(df: pd.DataFrame, path: str) -> None:
 # ── Топ-N символов по объёму за 24ч (публичный API, без авторизации) ─────
 
 
-def _passes_base_filters(base: str, is_meme_profile: bool) -> bool:
-    """Общие фильтры базового тикера — зеркалит market_scanner.py:75-92."""
-    if base in STABLECOIN_BASES or base in JUNK_BASES:
-        return False
-    if not is_meme_profile and base in MEME_COIN_BASES:
-        return False
-    if any(base.startswith(p) for p in JUNK_PREFIXES):
-        return False
-    return True
+async def _load_profile_data(
+    profile: str, top_n: int, timeframe: str, months: int
+) -> "Dict[str, pd.DataFrame]":
+    """Монеты, которыми торгует профиль, со свечами выбранного рынка (MARKET_TYPE)."""
+    from bitbot.market.data_quality import timeframe_seconds
+    from bitbot.market.market_scanner import profile_market
 
-
-async def _fetch_profile_symbols(profile: str, n: int) -> List[str]:
-    """
-    Резолвит пул символов для профиля так же, как live-бот
-    (backend/bitbot/workers/bot.py:1380-1396, backend/bitbot/market/market_scanner.py:75-117):
-    bluechip — топ-N по объёму; altcoin — топ-N по объёму в диапазоне
-    min/max volume профиля, ИСКЛЮЧАЯ текущий топ-20 по объёму (bluechip
-    определяется динамически, а не статическим списком — BLUECHIP_BASES
-    в runtime_config.py нигде в реальном коде не используется).
-    """
-    cfg: Dict[str, Any] = _MARKET_PROFILES[profile]
-    is_meme = profile == "meme"
-    try:
-        import ccxt.async_support as ccxt_async
-
-        exchange = ccxt_async.bybit(
-            {"enableRateLimit": True, "options": {"defaultType": "spot"}}
-        )
-        try:
-            tickers = await exchange.fetch_tickers()
-        finally:
-            await exchange.close()
-
-        usdt: Dict[str, Any] = {}
-        for sym, t in tickers.items():
-            if not sym.endswith("/USDT"):
+    full = months * 30 * 86_400 / (timeframe_seconds(timeframe) or 900)
+    since_ms = int((time.time() - months * 30 * 86_400) * 1000)
+    out: "Dict[str, pd.DataFrame]" = {}
+    async with profile_market(profile, top_n) as (loader, symbols):
+        for sym in symbols:
+            if len(out) >= top_n:
+                break
+            try:
+                df = await loader.get_paginated_history(sym, timeframe, months=months)
+            except Exception as exc:
+                logger.warning("Пропускаем %s: %s", sym, exc)
                 continue
-            base = sym.split("/")[0]
-            if not _passes_base_filters(base, is_meme):
+            if df is None or df.empty:
                 continue
-            qv = t.get("quoteVolume") or 0
-            if qv > 0:
-                usdt[sym] = qv
-
-        if profile == "altcoin":
-            top20 = sorted(usdt.items(), key=lambda x: x[1], reverse=True)[:20]
-            exclude_bases = {sym.split("/")[0] for sym, _ in top20}
-            usdt = {
-                sym: qv
-                for sym, qv in usdt.items()
-                if sym.split("/")[0] not in exclude_bases
-            }
-
-        min_vol = float(cfg.get("min_volume_usdt", 0))  # type: ignore[arg-type]
-        max_vol = float(cfg.get("max_volume_usdt", 0))  # type: ignore[arg-type]
-        filtered = {
-            sym: qv
-            for sym, qv in usdt.items()
-            if qv >= min_vol and (max_vol <= 0 or qv <= max_vol)
-        }
-
-        ranked = sorted(filtered.items(), key=lambda x: x[1], reverse=True)
-        symbols = [sym for sym, _ in ranked[:n]]
-        logger.info(
-            "[%s] Top %d symbols (vol %.0f-%.0f): %s...",
-            profile,
-            len(symbols),
-            min_vol,
-            max_vol,
-            ", ".join(symbols[:8]),
-        )
-        return symbols
-    except Exception as e:
-        logger.error("_fetch_profile_symbols(%s) failed: %s", profile, e)
-        return Config.SYMBOLS[:n]
+            # в кэше бывает история длиннее запрошенной
+            df = df[df["timestamp"] >= since_ms].reset_index(drop=True)
+            if len(df) < full / 2:  # молодая монета: на полпериода сравнивать нечестно
+                logger.info("Пропускаем %s: мало истории (%d свечей)", sym, len(df))
+                continue
+            out[sym] = df
+    return out
 
 
 async def _fetch_top_symbols(n: int = 20) -> List[str]:
@@ -534,6 +486,7 @@ def run_strategy(
     prepare = getattr(strategy, "prepare", None)
     if callable(prepare):
         prepare(df)
+    spot = Config.MARKET_TYPE == "spot"  # на споте шорта нет, как и в самом боте
 
     n = len(df)
     dot_interval = max(1000, n // 10)
@@ -542,7 +495,10 @@ def run_strategy(
         if i % dot_interval == 0:
             print(".", end="", flush=True)
 
-        window = df.iloc[: i + 1]
+        # Окно как в торговле. Портам с prepare нужна вся история: вес уже посчитан по ней.
+        window = df.iloc[
+            0 if callable(prepare) else max(0, i + 1 - _LIVE_WINDOW) : i + 1
+        ]
 
         if open_trade is None:
             # ── Попытка войти в позицию ───────────────────────────
@@ -554,6 +510,8 @@ def run_strategy(
 
             action = signal.get("action", "hold")
             confidence = float(signal.get("confidence", 0.0))
+            if spot and action == "sell":
+                continue
 
             if action in ("buy", "sell") and confidence >= min_confidence:
                 # Входим на OPEN следующей свечи, а не на CLOSE сигнальной —
@@ -1101,6 +1059,7 @@ def save_json(
     timeframe: str,
     months: int,
     output_path: str = "data/backtest_results.json",
+    extra: Optional[Dict[str, Any]] = None,
 ) -> None:
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
 
@@ -1127,6 +1086,7 @@ def save_json(
         "symbol": symbol,
         "timeframe": timeframe,
         "months": months,
+        **(extra or {}),
         "results": summary_list,
     }
 
@@ -1165,6 +1125,7 @@ async def main() -> None:
     if profile and profile not in _MARKET_PROFILES:
         print(f"[backtest] Неизвестный BT_PROFILE={profile!r} — игнорирую")
         profile = None
+    set_active_profile(profile or "")  # от профиля зависят числа самих стратегий
 
     if profile:
         # _MARKET_PROFILES — гетерогенный dict (str/int/float вперемешку),
@@ -1199,27 +1160,23 @@ async def main() -> None:
             explicit_symbols, len(explicit_symbols), timeframe, months
         )
     else:
-        pool_n = top_n * _POOL_MULTIPLIER
         if profile:
-            print(
-                f"[backtest] Резолвинг пула символов профиля {profile!r} "
-                f"(цель {top_n}, пул кандидатов {pool_n})..."
-            )
-            candidates = await _fetch_profile_symbols(profile, pool_n)
+            symbol_data = await _load_profile_data(profile, top_n, timeframe, months)
         else:
+            pool_n = top_n * _POOL_MULTIPLIER
             print(
                 f"[backtest] Auto-fetching top {top_n} by 24h volume "
                 f"(пул кандидатов {pool_n})..."
             )
             candidates = await _fetch_top_symbols(pool_n)
-        symbol_data = await _resolve_symbols_with_data(
-            candidates, top_n, timeframe, months
-        )
+            symbol_data = await _resolve_symbols_with_data(
+                candidates, top_n, timeframe, months
+            )
 
     symbols = list(symbol_data.keys())
     if not symbols:
-        print("ОШИБКА: не удалось набрать ни одной монеты с данными — прерываем")
-        return
+        # с ненулевым кодом: иначе приложение показало бы прошлый результат как новый
+        raise SystemExit("Не нашлось монет с историей за этот период")
 
     multi = len(symbols) > 1
     print(
@@ -1231,8 +1188,14 @@ async def main() -> None:
     import json as _json
 
     results_per_symbol: dict[str, List[BacktestResult]] = {}
-    _total_steps = len(symbols) * len(STRATEGY_REGISTRY)
+    # Стратегии только для фьючерсов на споте не торгуют — как в самом боте.
+    kind = "spot" if Config.MARKET_TYPE == "spot" else "futures"
+    strategies = {
+        n: c for n, c in STRATEGY_REGISTRY.items() if c.markets in ("both", kind)
+    }
+    _total_steps = len(symbols) * len(strategies)
     _done_steps = 0
+    _started = time.time()
     print(
         "BACKTEST_PROGRESS:"
         + _json.dumps(
@@ -1256,7 +1219,7 @@ async def main() -> None:
         print(f"[backtest] {len(df)} свечей загружено")
 
         sym_results: List[BacktestResult] = []
-        for strat_name, strat_cls in STRATEGY_REGISTRY.items():
+        for strat_name, strat_cls in strategies.items():
             print(f"\n[{strat_name}] ", end="", flush=True)
             if rolling_windows >= 2:
                 result, _ = run_strategy_rolling_walk_forward(
@@ -1304,6 +1267,12 @@ async def main() -> None:
                         "total": _total_steps,
                         "symbol": symbol,
                         "strategy": strat_name,
+                        "eta_min": round(
+                            (time.time() - _started)
+                            / 60
+                            / _done_steps
+                            * (_total_steps - _done_steps)
+                        ),
                     }
                 ),
                 flush=True,
@@ -1354,10 +1323,6 @@ async def main() -> None:
             )
         print(sep)
 
-        save_json(agg, ",".join(symbols), timeframe, months)
-    else:
-        save_json(results_per_symbol[symbols[0]], symbols[0], timeframe, months)
-
     # ── Тесты значимости альфы (агрегированные или по одному символу) ────────
     final_results = (
         aggregate_results(results_per_symbol)
@@ -1386,7 +1351,7 @@ async def main() -> None:
         print(alpha.summary())
         if alpha.is_significant:
             sig_count += 1
-        if alpha.sharpe_pvalue < bonferroni_alpha:
+        if alpha.sharpe_pvalue < bonferroni_alpha and r.total_trades >= MIN_TRADES:
             sig_count_corrected += 1
     print(sep)
     print(
@@ -1395,7 +1360,8 @@ async def main() -> None:
     )
     print(
         f"{sig_count_corrected}/{n_tests} проходят после Bonferroni-поправки "
-        f"(p<{bonferroni_alpha:.4f}, скорректировано на {n_tests} тестов)"
+        f"(p<{bonferroni_alpha:.4f}, скорректировано на {n_tests} тестов, "
+        f"от {MIN_TRADES} сделок)"
     )
     if sig_count_corrected < sig_count:
         print(
@@ -1404,6 +1370,19 @@ async def main() -> None:
             f"вариантов на одних данных, а не реальный edge"
         )
     print(sep)
+    save_json(
+        final_results,
+        ",".join(symbols),
+        timeframe,
+        months,
+        extra={
+            "profile": profile or "",
+            "market": Config.MARKET_TYPE,
+            "coins": len(symbols),
+            "significant": sig_count_corrected,
+            "min_trades": MIN_TRADES,
+        },
+    )
 
 
 if __name__ == "__main__":

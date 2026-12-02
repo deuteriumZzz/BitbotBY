@@ -8,7 +8,7 @@ import os
 import subprocess
 import sys
 
-from bitbot.infra.logger import setup_logging  # noqa: E402
+from bitbot.infra.logger import mask_secrets, setup_logging  # noqa: E402
 
 setup_logging(
     level=os.getenv("LOG_LEVEL", "INFO"),
@@ -32,6 +32,9 @@ from bitbot.workers.health_server import (
 logger = logging.getLogger(__name__)
 
 _RETRY_DELAY: int = 30
+# Docker присылает SIGTERM дважды с разницей в доли секунды. «Второй сигнал — сразу
+# прекратить» срабатывало всегда, и цикл обрывался посреди сделки.
+_DOUBLE_SIGNAL_S: float = 5.0
 
 
 async def main() -> None:
@@ -52,8 +55,13 @@ async def main() -> None:
         if main_task and not main_task.done():
             main_task.cancel()
 
+    first_signal = 0.0
+
     def _handle_signal(sig: int) -> None:
+        nonlocal first_signal
         if bot.stop_requested:
+            if loop.time() - first_signal < _DOUBLE_SIGNAL_S:
+                return  # тот же сигнал, доставленный ещё раз
             logger.info("Повторный сигнал — останавливаемся сразу")
             _cancel_main()
             return
@@ -62,6 +70,7 @@ async def main() -> None:
             signal.Signals(sig).name,
             Config.SHUTDOWN_GRACE_S,
         )
+        first_signal = loop.time()
         bot.request_stop()
         loop.call_later(Config.SHUTDOWN_GRACE_S, _cancel_main)
 
@@ -87,6 +96,9 @@ async def main() -> None:
                     _RETRY_DELAY,
                     exc_info=True,
                 )
+                bot._ledger_write(
+                    "lifecycle", event="crash", reason=mask_secrets(str(e))[:300]
+                )
                 try:
                     await bot.stop()
                 except Exception:
@@ -104,7 +116,11 @@ async def main() -> None:
         raise
     finally:
         heartbeat.cancel()
+        bot._ledger_write("lifecycle", event="stop", reason=bot.stop_reason)
         await bot.stop()
+        # Остановили по команде, а не упал: следующий запуск подождёт кнопки.
+        if bot.stop_requested:
+            bot._runtime_config.mark_stopped(bot.stop_reason)
         logger.info("Бот остановлен")
 
 

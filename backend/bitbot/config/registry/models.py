@@ -13,6 +13,7 @@ from bitbot.config.registry.model import (
     _G_SEASON,
     _STRATEGIES,
     Setting,
+    _hot,
     _opts,
     _rc,
 )
@@ -91,6 +92,17 @@ SETTINGS: Tuple[Setting, ...] = (
         max=10000,
         hint="Сверх лимита — простой анализ настроения без AI.",
     ),
+    Setting(
+        "AI_ORCHESTRATOR",
+        _G_AI,
+        "Оркестратор AI",
+        "bool",
+        False,
+        hint="Экономит лимиты: стратегии смотрят рынок первыми, и AI спрашивают только о "
+        "монетах, где три разных подхода видят одну сторону. О том же самом — не чаще раза "
+        "в час. Сам сделок не открывает.",
+        **_hot("AI_ORCHESTRATOR"),
+    ),
     Setting("AI_MAX_SYMBOLS", _G_AI, "Монет в AI за цикл", "int", 30, min=1, max=100),
     Setting(
         "ACTIVE_STRATEGY",
@@ -129,10 +141,9 @@ SETTINGS: Tuple[Setting, ...] = (
         options=(
             ("disabled", "Выключено"),
             ("periodic", "Периодически"),
-            ("online", "После каждой сделки"),
-            ("hybrid", "Периодически + веса стратегий"),
         ),
-        hint="«После каждой сделки» — рискованно, только для экспериментов.",
+        hint="Новая модель заменяет прежнюю, только если она лучше; допуск — за вами.",
+        **_hot("ONLINE_LEARNING_MODE"),
     ),
     Setting(
         "ONLINE_LEARNING_TRIGGER",
@@ -143,15 +154,7 @@ SETTINGS: Tuple[Setting, ...] = (
         min=10,
         max=1000,
         unit="сделок",
-    ),
-    Setting(
-        "ONLINE_LEARNING_GRADIENT_STEPS",
-        _G_SAC,
-        "Шагов за онлайн-обновление",
-        "int",
-        50,
-        min=1,
-        max=50,
+        **_hot("ONLINE_LEARNING_TRIGGER"),
     ),
     Setting(
         "TRAIN_TOP_N",
@@ -174,6 +177,7 @@ SETTINGS: Tuple[Setting, ...] = (
         min=500,
         max=50000,
         step=100,
+        **_hot("TRAIN_MIN_CANDLES"),
     ),
     Setting(
         "TOTAL_TIMESTEPS",
@@ -184,16 +188,7 @@ SETTINGS: Tuple[Setting, ...] = (
         min=1000,
         max=5_000_000,
         step=1000,
-    ),
-    Setting(
-        "EXPERIENCES_MAX",
-        _G_SAC,
-        "Хранить записей опыта",
-        "int",
-        10000,
-        min=1000,
-        max=1_000_000,
-        step=1000,
+        **_hot("TOTAL_TIMESTEPS"),
     ),
     Setting(
         "BT_HOLDOUT_RATIO",

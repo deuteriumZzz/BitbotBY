@@ -19,9 +19,10 @@ from bitbot.config.runtime.active import (  # noqa: F401 — публичный 
     active_market_type,
     active_profile,
     child_env,
-    experiences_path,
+    sac_model_path,
     set_active_market_type,
     set_active_profile,
+    train_env,
 )
 from bitbot.config.runtime.market import MarketSettings
 from bitbot.config.runtime.presets import (  # noqa: F401 — публичный API пакета
@@ -47,8 +48,7 @@ class RuntimeConfig(MarketSettings):
     # ── Startup ───────────────────────────────────────────────────────────────
     _ALL_KEYS = (
         keys.MODE,
-        keys.SCAN_TOP_N,
-        keys.PAUSED,
+        keys.COIN_PICKS,
         keys.AUTO_EXECUTE,
         keys.LOCAL_FALLBACK,
         keys.PAPER_GUARDS_OFF,
@@ -68,8 +68,6 @@ class RuntimeConfig(MarketSettings):
         keys.DRAWDOWN_CONFIRM_CYCLES,
         keys.MARKET_PROFILE,
         keys.TIMEFRAME,
-        keys.MIN_VOLUME_USDT,
-        keys.MAX_VOLUME_USDT,
     )
 
     def reset_to_defaults(self, experimental: Iterable[str]) -> None:

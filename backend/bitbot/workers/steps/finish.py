@@ -1,4 +1,4 @@
-"""Конец цикла: обновление SAC, отметки цикла, сохранение позиций, пауза до следующего.
+"""Конец цикла: отметки цикла, сохранение позиций, пауза до следующего.
 """
 
 from __future__ import annotations
@@ -19,7 +19,6 @@ logger = logging.getLogger("bitbot.workers.bot")
 
 async def run(bot: "TradingBot", ctx: CycleContext) -> Optional[CycleContext]:
     loop, t0, cycle = asyncio.get_running_loop(), ctx.t0, ctx.cycle
-    bot.combiner.sac.reload_if_updated()
     bot._last_cycle_at = time.time()
     bot._trace.end_cycle()
     await bot._check_silent_death()

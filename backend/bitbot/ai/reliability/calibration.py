@@ -80,9 +80,11 @@ class IsotonicCalibrator:
 
     def fit(self, p: np.ndarray, y: np.ndarray) -> "IsotonicCalibrator":
         p, y = np.asarray(p, float), np.asarray(y, float)
-        order = np.argsort(p, kind="stable")
-        xs, ys = p[order], y[order]
-        blocks = [[v, 1.0] for v in ys]  # [сумма y, вес]
+        # Одинаковые вероятности — одна точка: иначе порядок исходов внутри неё дал бы
+        # несколько ступеней на одном x, и predict возвращал бы случайную из них.
+        xs, inv = np.unique(p, return_inverse=True)
+        sums, counts = np.bincount(inv, weights=y), np.bincount(inv)
+        blocks = [[float(v), float(c)] for v, c in zip(sums, counts)]  # [сумма y, вес]
         starts = list(range(len(xs)))
         i = 0
         while i < len(blocks) - 1:

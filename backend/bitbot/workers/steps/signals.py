@@ -8,6 +8,7 @@ import os
 from dataclasses import replace
 from typing import TYPE_CHECKING, Optional
 
+from bitbot.workers.steps import sac_manage
 from bitbot.workers.steps.context import CycleContext
 
 if TYPE_CHECKING:
@@ -63,8 +64,9 @@ async def run(bot: "TradingBot", ctx: CycleContext) -> Optional[CycleContext]:
     bot._position_monitor.update_market_state(
         signals=_signals_map,
         market_ctx=_market_ctx_map,
-        regime=bot._current_regime,
+        regimes=regimes,
     )
+    await sac_manage.run(bot, _market_ctx_map)
 
     snap_map = {s["symbol"]: s for s in snapshots}
     for rec in recs:

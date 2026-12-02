@@ -294,7 +294,7 @@ class TestReconcilePaperPositions:
 
     @pytest.mark.asyncio
     async def test_symbol_already_monitored_orphans_all_db_rows(self):
-        """Если символ уже восстановлен из Redis — все DB-строки по нему лишние."""
+        """Монета уже восстановлена из Redis и открыта в базе — остальные строки лишние."""
         bot = make_bot(paper=True)
         bot._monitored["ETH/USDT"] = {
             "qty": 1.0,
@@ -304,7 +304,8 @@ class TestReconcilePaperPositions:
         }
         bot.trade_history.get_open_trades = AsyncMock(
             return_value=[
-                _open_trade(5, "ETH/USDT", "2026-07-01T00:00:00", entry_price=2900.0)
+                _open_trade(5, "ETH/USDT", "2026-07-01T00:00:00", entry_price=2900.0),
+                _open_trade(99, "ETH/USDT", "2026-07-02T00:00:00", entry_price=3000.0),
             ]
         )
         bot.trade_history.mark_orphaned = AsyncMock()

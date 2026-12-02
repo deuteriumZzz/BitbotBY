@@ -37,7 +37,7 @@ async def test_local_signal_explains_itself_in_russian():
     (rec,) = await _run(_bot())
     assert rec["strategy"] == "breakout" and rec["action"] == "buy"
     assert rec["reasoning"].startswith(LOCAL_REASONING_PREFIX)
-    assert "«breakout»" in rec["reasoning"] and "0.72" in rec["reasoning"]
+    assert "«breakout»" in rec["reasoning"] and "72%" in rec["reasoning"]
     assert "боковик" in rec["reasoning"]
     assert is_local_reasoning(rec["reasoning"])
     assert rec["stop_loss"] < rec["entry"] < rec["take_profit"]
@@ -84,5 +84,6 @@ def test_decider_unavailable_by_mode():
     assert c.decider_unavailable("ai") and c.decider_unavailable("hybrid")
     assert not c.decider_unavailable("dqn") and not c.decider_unavailable("local")
     c.ai.unavailable, c.sac.loaded = False, False
-    assert c.decider_unavailable("dqn") and c.decider_unavailable("hybrid")
+    assert c.decider_unavailable("dqn")
     assert not c.decider_unavailable("ai")
+    assert not c.decider_unavailable("hybrid")  # без SAC решает AI
