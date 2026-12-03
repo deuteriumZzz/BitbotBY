@@ -13,6 +13,7 @@ from bitbot.config.registry.model import (
     Setting,
     _hot,
     _hours_ok,
+    _live,
     _opts,
     _rc,
 )
@@ -20,9 +21,9 @@ from bitbot.config.registry.model import (
 logger = logging.getLogger(__name__)
 
 
-def _switch(key: str, label: str, hint: str) -> Setting:
+def _switch(key: str, label: str, hint: str, default: bool = True) -> Setting:
     """Выключатель из flags.SWITCHES: бот подхватывает за пару секунд."""
-    return Setting(key, _G_OPS, label, "bool", True, hint=hint, **_hot(key))
+    return Setting(key, _G_OPS, label, "bool", default, hint=hint, **_hot(key))
 
 
 SETTINGS: Tuple[Setting, ...] = (
@@ -71,6 +72,7 @@ SETTINGS: Tuple[Setting, ...] = (
         "AI_RAG_CONTEXT",
         "Память решений для AI",
         "В запрос к AI добавляется, чем кончились похожие решения бота.",
+        default=False,
     ),
     _switch(
         "FUNDING_IN_PNL",
@@ -110,6 +112,7 @@ SETTINGS: Tuple[Setting, ...] = (
         max=48,
         step=0.5,
         unit="ч",
+        **_live("SILENT_DEATH_HOURS"),
     ),
     Setting(
         "REGIME_CACHE_TTL",

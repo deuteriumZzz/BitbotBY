@@ -118,6 +118,7 @@ class Config:
     )
 
     # ── Trading ────────────────────────────────────────────────────────────
+    SILENT_DEATH_HOURS: float = float(os.getenv("SILENT_DEATH_HOURS", "6"))
     INITIAL_BALANCE: float = float(os.getenv("INITIAL_BALANCE", "10000.0"))
     RISK_PER_TRADE: float = float(os.getenv("RISK_PER_TRADE", "0.02"))
     COMMISSION_RATE: float = float(os.getenv("COMMISSION_RATE", "0.001"))

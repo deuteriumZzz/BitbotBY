@@ -551,7 +551,8 @@ def test_reset_config_route(keyed):
     r = FakeRedis()
     with patch.object(data, "get_redis", return_value=r):
         resp = keyed.post("/api/config/reset", headers={"X-API-Key": "secret"})
-    assert resp.status_code == 200 and resp.json() == {"ok": True}
+    assert resp.status_code == 200
+    assert set(resp.json()) == {"applied_hot", "pending_restart"}
     assert "config.changed" in [m["type"] for _, m in r.published]
 
 

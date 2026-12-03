@@ -17,7 +17,7 @@ export interface Home {
 }
 
 const RISK: Home = { tab: "bots", node: "risk", where: "Стратегия → Риск → Как рискуем" };
-const RISK_MANUAL: Home = { tab: "bots", node: "risk", where: "Стратегия → Риск → Как рискуем → Настроить вручную" };
+const RISK_MANUAL: Home = { tab: "bots", node: "risk", where: "Стратегия → Риск → Как рискуем → Ручная настройка" };
 const RULES: Home = { tab: "bots", node: "risk", where: "Стратегия → Риск → Правила защиты" };
 const CONFIRM: Home = { tab: "bots", node: "order", where: "Стратегия → Ордер → Открытие сделок" };
 const WHAT: Home = { tab: "bots", node: "scan", where: "Стратегия → Сканер → Что торговать" };

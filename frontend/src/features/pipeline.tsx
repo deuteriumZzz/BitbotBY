@@ -252,7 +252,7 @@ function usePipeline(mode: string): {
     ai: aiLine(ai),
     sac: sacRoleShort(mode, votes),
     // Главные цифры риска прямо на холсте: пресет, размер сделки, позиций сразу, плечо.
-    risk: `${presetName(presetOf(c, presets))} · ${show("RISK_PER_TRADE")} · ${cfg(c, "MAX_POSITIONS", 3)} поз. · плечо ${levText(c, spot)}${guardsOff ? " · без защит" : ""}`,
+    risk: `${presetName(presetOf(c, presets, schema))} · ${show("RISK_PER_TRADE")} · ${cfg(c, "MAX_POSITIONS", 3)} поз. · плечо ${levText(c, spot)}${guardsOff ? " · без защит" : ""}`,
     order: `Bybit ${bybit?.status === "ok" ? "▲" : bybit?.status === "bad" ? "▼" : "·"} ${paper ? "Paper" : "Live"} · ${auto ? "авто" : "с подтверждением"}`,
     track: partial ? `${pct(cfg(c, "PARTIAL_TP_FRACTION", 0.5))} на ${pct(cfg(c, "PARTIAL_TP_TRIGGER", 0.6))} · безубыток` : "без частичной фиксации",
   };
@@ -371,7 +371,7 @@ function usePipeline(mode: string): {
       v: `${slots.used}/${slots.max}`,
       u: "слотов",
       // Значки ниже — без подписей, поэтому выбранный назван словом.
-      sub: `${presetName(presetOf(c, presets))}: ${show("RISK_PER_TRADE")}, плечо ${levText(c, spot)}`,
+      sub: `${presetName(presetOf(c, presets, schema))}: ${show("RISK_PER_TRADE")}, плечо ${levText(c, spot)}`,
     },
     order: {
       v: String(fun?.opened ?? 0),
@@ -452,7 +452,7 @@ export function Pipeline() {
   const openN = useStore((s) => Object.keys(s.positions).length);
   const presets = useStore((s) => s.riskPresets);
   const schema = useStore((s) => s.schema);
-  const riskNow = presetOf(config, presets);
+  const riskNow = presetOf(config, presets, schema);
   const autoNow = cfg<boolean>(config, "AUTO_EXECUTE", false);
   const paperNow = useStore((s) => s.bot?.paper ?? true);
   const guardsOff = cfg<boolean>(config, "PAPER_GUARDS_OFF", false);

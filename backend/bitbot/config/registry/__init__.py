@@ -20,6 +20,7 @@ DQN_WEIGHT, AI_WEIGHT, DQN_SOLO_CONFIDENCE, AI_STRATEGY_SELECTION
 from bitbot.config.registry.model import (  # noqa: F401
     BASIC,
     HOT_KEYS,
+    LIVE_KEYS,
     Setting,
 )
 from bitbot.config.registry.table import BY_KEY, SETTINGS  # noqa: F401
@@ -33,5 +34,6 @@ from bitbot.config.registry.values import (  # noqa: F401 — публичный
     load_history,
     load_overrides,
     record_history,
+    set_config,
     validate_patch,
 )

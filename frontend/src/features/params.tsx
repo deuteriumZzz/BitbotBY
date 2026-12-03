@@ -12,13 +12,27 @@ import { riskIcon } from "./riskIcons";
 export const shown = (d: SettingDef, v: unknown) => (d.type === "pct" ? +(Number(v) * 100).toFixed(4) : v);
 export const unitOf = (d: SettingDef) => (d.type === "pct" ? "%" : d.unit);
 
-/** Числовое поле настройки; сохраняется, когда из него вышли. */
-export function ParamInput({ d, label }: { d: SettingDef; label?: string }) {
+/** Числовое поле настройки; сохраняется по Enter или когда из него вышли: недописанное число не должно
+ * сработать как порог. Вне границ или отказ сервера — возвращается прежнее значение. */
+export function ParamInput({ d, label, id }: { d: SettingDef; label?: string; id?: string }) {
   const now = useStore((st) => st.config[d.key]?.value);
+  const save = async (el: HTMLInputElement) => {
+    const was = String(shown(d, now ?? d.default));
+    const n = Number(el.value.replace(",", "."));
+    const raw = d.type === "pct" ? +(n / 100).toFixed(6) : d.type === "int" ? Math.round(n) : n;
+    if (el.value === was) return;
+    const u = unitOf(d) ? ` ${unitOf(d)}` : "";
+    if (!el.value.trim() || !Number.isFinite(n) || (d.min !== null && raw < d.min) || (d.max !== null && raw > d.max)) {
+      el.value = was;
+      useStore.getState().say(`${d.label}: от ${shown(d, d.min)} до ${shown(d, d.max)}${u}.`);
+    } else if (raw === now) el.value = was;
+    else if (!(await actions.patchConfig({ [d.key]: raw }))) el.value = was;
+  };
   return (
     <span className="numf">
       <input
         key={String(now)}
+        id={id}
         type="number"
         inputMode="decimal"
         aria-label={label}
@@ -26,11 +40,8 @@ export function ParamInput({ d, label }: { d: SettingDef; label?: string }) {
         min={d.min === null ? undefined : Number(shown(d, d.min))}
         max={d.max === null ? undefined : Number(shown(d, d.max))}
         defaultValue={String(shown(d, now ?? d.default))}
-        onBlur={(e) => {
-          const n = Number(e.target.value.replace(",", "."));
-          const raw = d.type === "pct" ? +(n / 100).toFixed(6) : n;
-          if (e.target.value && Number.isFinite(n) && raw !== now) void actions.patchConfig({ [d.key]: raw });
-        }}
+        disabled={d.readonly}
+        onBlur={(e) => void save(e.currentTarget)}
         onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
       />
       <span className="u">{unitOf(d)}</span>

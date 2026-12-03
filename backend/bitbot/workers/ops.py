@@ -23,7 +23,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
-from bitbot.config import flags
+from bitbot.config import flags, registry
 from bitbot.config.settings import Config
 from bitbot.ops.emergency import DEFAULT_PATH, EmergencyControl, plan
 from bitbot.risk.stress import margin, portfolio_stress
@@ -192,7 +192,35 @@ def _start_switch(bot: Any, key: str) -> "asyncio.Task[None]":
     return asyncio.create_task(loops[key](bot))
 
 
-def apply_switches(bot: Any, defaults: Dict[str, bool]) -> List[str]:
+def _apply_live(bot: Any, defaults: Dict[str, Any]) -> List[str]:
+    """Пороги риска из приложения — в Config; сброс возвращает значение запуска."""
+    changed = []
+    for key in registry.LIVE_KEYS:
+        if key not in defaults:
+            continue
+        s = registry.BY_KEY[key]
+        try:
+            want = registry.coerce(s, bot._runtime_config.hot(key, defaults[key]))
+        except ValueError:  # битая запись не должна менять защиту
+            want = defaults[key]
+        if want != getattr(Config, key):
+            registry.set_config(Config, s, want)
+            changed.append(key)
+    if any("CORRELATION" in k for k in changed):
+        bot.corr_filter.configure(
+            Config.CORRELATION_WINDOW,
+            (
+                Config.MAX_CORRELATION_PAPER
+                if Config.PAPER_TRADING
+                else Config.MAX_CORRELATION
+            ),
+        )
+    if "SILENT_DEATH_HOURS" in changed:
+        bot._silent_death_hours = Config.SILENT_DEATH_HOURS
+    return changed
+
+
+def apply_switches(bot: Any, defaults: Dict[str, Any]) -> List[str]:
     """Приводит бота к выключателям из приложения; возвращает, что изменилось.
 
     Весь код читает `Config.<флаг>` в момент работы, поэтому достаточно менять его. Функции со
@@ -206,6 +234,7 @@ def apply_switches(bot: Any, defaults: Dict[str, bool]) -> List[str]:
         if isinstance(want, bool) and want is not (getattr(Config, key) is True):
             setattr(Config, key, want)
             changed.append(key)
+    changed += _apply_live(bot, defaults)
     for key, attr in _SWITCH_TASKS.items():
         task = getattr(bot, attr, None)
         if getattr(Config, key) is True and task is None:
@@ -222,7 +251,7 @@ def apply_switches(bot: Any, defaults: Dict[str, bool]) -> List[str]:
 
 async def switches_loop(
     bot: Any,
-    defaults: Dict[str, bool],
+    defaults: Dict[str, Any],
     *,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> None:

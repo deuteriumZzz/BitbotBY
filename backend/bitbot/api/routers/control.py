@@ -733,17 +733,27 @@ def _rc_or_error(
 
 @router.post("/api/config/reset")
 async def reset_config(request: Request) -> JSONResponse:
-    """Сброс runtime-настроек к значениям по умолчанию («Сброс настроек»)."""
+    """«Сбросить всё»: настройки из приложения — к значениям по умолчанию."""
     rc, r, denied = _rc_or_error(request)
     if denied is not None:
         return denied
+    before = registry.current_values(Config, rc, r)
     rc.reset_to_defaults(strategies.experimental_names())
+    changed = {
+        k: v["value"]
+        for k, v in registry.current_values(Config, rc, r).items()
+        if v["value"] != before[k]["value"]
+    }
+    registry.record_history(r, before, changed)
     bot_bus.emit(
         r,
         "config.changed",
         {"keys": ["STRATEGIES", "SYMBOLS", "MARKET_PROFILE", "MODE", "AI_CHAIN"]},
     )
-    return JSONResponse({"ok": True})
+    hot = [k for k in changed if registry.BY_KEY[k].hot]
+    return JSONResponse(
+        {"applied_hot": hot, "pending_restart": [k for k in changed if k not in hot]}
+    )
 
 
 @router.post("/api/profile")

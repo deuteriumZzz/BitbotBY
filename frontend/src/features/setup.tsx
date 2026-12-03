@@ -68,7 +68,8 @@ function useChecks(): Check[] {
   const paper = useStore((s) => s.bot?.paper ?? true);
   const mode = useStore((s) => s.bot?.mode ?? "ai");
   const presets = useStore((s) => s.riskPresets);
-  return readiness(info, ai, presetName(presetOf(config, presets)), paper, mode);
+  const schema = useStore((s) => s.schema);
+  return readiness(info, ai, presetName(presetOf(config, presets, schema)), paper, mode);
 }
 
 // Флаги только для этого устройства: без хранилища считаем, что мастер уже видели,

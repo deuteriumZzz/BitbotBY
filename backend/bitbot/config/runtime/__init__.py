@@ -68,25 +68,49 @@ class RuntimeConfig(MarketSettings):
         keys.DRAWDOWN_CONFIRM_CYCLES,
         keys.MARKET_PROFILE,
         keys.TIMEFRAME,
+        keys.SL_PERCENT,
+        keys.TP_MULTIPLIER,
+        keys.TRADING_INTERVAL,
+        keys.SIGNAL_CONFIDENCE_LIVE,
+        keys.SIGNAL_CONFIDENCE_PAPER,
+        keys.CONFIRM_TIMEOUT,
+        keys.CONFIRM_ON_TIMEOUT,
+        keys.CHRONOS_FILTER,
+        keys.FORECASTER,
+        keys.SEASON_SWITCH_MODE,
+        keys.QUIET_HOURS,
+        keys.AI_CHAIN,
     )
+    # Сброс их не трогает: доля счёта по умолчанию 100% — в Live это деньги; Testnet
+    # привязан к ключу биржи, адрес приложения — к доступу с телефона.
+    KEPT_ON_RESET = frozenset({"LIVE_CAPITAL_SHARE", "TESTNET", "WEBAPP_URL"})
 
     def reset_to_defaults(self, experimental: Iterable[str]) -> None:
         """Сбрасывает все Runtime-настройки к значениям по умолчанию.
 
-        Кнопка «Сброс настроек» в приложении. `experimental` — имена
+        Кнопка «Сбросить всё» в приложении. `experimental` — имена
         экспериментальных стратегий: после сброса они снова выключены.
+        Настройки «после перезапуска» лежат в CONFIG_OVERRIDES — бот вернёт их при старте.
         """
-        from bitbot.config.registry import HOT_KEYS  # noqa: PLC0415
+        from bitbot.config.registry import BY_KEY, HOT_KEYS  # noqa: PLC0415
 
-        hot = (f"{keys.HOT_PREFIX}{k}" for k in HOT_KEYS)
+        hot = (f"{keys.HOT_PREFIX}{k}" for k in HOT_KEYS if k not in self.KEPT_ON_RESET)
+        alerts = (
+            f"{prefix}{name}"
+            for prefix in (keys.ALERT_ENABLED_PREFIX, keys.ALERT_COOLDOWN_PREFIX)
+            for name in self._ALERT_DEFAULTS
+        )
         try:
-            self._r.redis_client.delete(
-                *self._ALL_KEYS, keys.EXPERIMENTAL_STRATEGIES_SEEN, *hot
-            )
+            r = self._r.redis_client
+            r.delete(*self._ALL_KEYS, keys.EXPERIMENTAL_STRATEGIES_SEEN, *hot, *alerts)
+            for k in BY_KEY.keys() - self.KEPT_ON_RESET:
+                r.hdel(keys.CONFIG_OVERRIDES, k)
             logger.info("RuntimeConfig: сброс к умолчаниям выполнен")
         except Exception as e:
             logger.warning("RuntimeConfig reset failed: %s", e)
             return
+        # Без профиля бот до перезапуска не знал бы, какие монеты брать.
+        self.ensure_default_market_profile()
         self.ensure_experimental_disabled(experimental)
 
     # ── Summary ───────────────────────────────────────────────────────────────

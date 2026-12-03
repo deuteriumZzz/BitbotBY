@@ -33,8 +33,8 @@ from bitbot.ai.analyzer import AIAnalyzer
 from bitbot.config import ai_providers, keys, login_link
 from bitbot.config.constants import REDIS_TTL_MARKET_DATA, SILENT_DEATH_ALERT_COOLDOWN
 from bitbot.config.flags import SWITCHES
+from bitbot.config.registry import LIVE_KEYS, effective_config
 from bitbot.config.registry import apply_overrides as apply_config_overrides
-from bitbot.config.registry import effective_config
 from bitbot.config.runtime import RuntimeConfig, set_active_market_type
 from bitbot.config.secrets import SERVICES as SECRET_SERVICES
 from bitbot.config.secrets import apply_secrets
@@ -264,7 +264,7 @@ class TradingBot:
         self._silent_death_alerted_at: float = 0.0
         self._cycle_stall_alerted_at: float = 0.0
         self._daily_limit_notified_at: float = 0.0
-        self._silent_death_hours: float = float(os.getenv("SILENT_DEATH_HOURS", "6"))
+        self._silent_death_hours: float = Config.SILENT_DEATH_HOURS
         if Config.PAPER_TRADING:
             logger.warning("*** PAPER TRADING MODE — no real orders will be placed ***")
         # Регистрируем секреты для маскировки в логах
@@ -2173,7 +2173,8 @@ class TradingBot:
         self._reconcile_task = asyncio.create_task(self._reconcile_loop())
         # Выключатели «Защита и наблюдение»: значения запуска — умолчание, выбор из
         # приложения главнее и подхватывается на ходу.
-        defaults = {k: getattr(Config, k) is True for k in SWITCHES}
+        defaults: Dict[str, Any] = {k: getattr(Config, k) is True for k in SWITCHES}
+        defaults.update({k: getattr(Config, k) for k in LIVE_KEYS})
         ops_tasks.apply_switches(self, defaults)
         self._switch_task = asyncio.create_task(ops_tasks.switches_loop(self, defaults))
         self._meta_task = asyncio.create_task(ops_tasks.meta_gate_loop(self))

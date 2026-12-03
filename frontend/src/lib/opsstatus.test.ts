@@ -10,7 +10,7 @@ const base: OpsStatus = {
 describe("opsSummary", () => {
   const get = (o: Partial<OpsStatus>, ai: boolean, key: string) => opsSummary({ ...base, ...o }, ai).lines.find((l) => l.key === key)!;
   it("показывает только известные флаги", () => {
-    expect(opsSummary(base, true).lines.map((l) => [l.key, l.state])).toEqual([["WS_SHADOW_ENABLED", "watch"], ["AI_SANITIZE_PROMPT", "off"]]);
+    expect(opsSummary(base, true).lines.map((l) => [l.key, l.state])).toEqual([["AI_SANITIZE_PROMPT", "off"], ["WS_SHADOW_ENABLED", "watch"]]);
   });
   it("«работает» про AI — только когда AI есть", () => {
     const flags = { AI_STRICT_VALIDATION: true, DATA_QUALITY_GATE: true };

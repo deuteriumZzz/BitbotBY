@@ -100,8 +100,8 @@ def load_overrides(r: Any) -> Dict[str, Any]:
     return out
 
 
-def _set_config(config_cls: Any, s: Setting, value: Any) -> None:
-    # Только при старте. Часть настроек есть лишь в реестре (поля в Config нет) и
+def set_config(config_cls: Any, s: Setting, value: Any) -> None:
+    # При старте и для LIVE_KEYS на ходу. Часть настроек есть лишь в реестре (поля в Config нет) и
     # читается через os.getenv — в том числе дочерними процессами (обучение,
     # бэктест), которым окружение и передаёт значение. Режим бота на ходу
     # (профиль, рынок, paper/live) сюда не относится — см. runtime.child_env().
@@ -124,7 +124,7 @@ def apply_overrides(config_cls: Any, r: Any) -> List[str]:
         for k in overrides
     }
     for k, v in overrides.items():
-        _set_config(config_cls, BY_KEY[k], v)
+        set_config(config_cls, BY_KEY[k], v)
     try:
         effective_config(config_cls).validate()
     except ValueError as e:
@@ -140,7 +140,7 @@ def apply_overrides(config_cls: Any, r: Any) -> List[str]:
         except ValueError:
             # Конфиг не проходит и без переопределений — дело не в них.
             for k, v in overrides.items():
-                _set_config(config_cls, BY_KEY[k], v)
+                set_config(config_cls, BY_KEY[k], v)
             return list(overrides)
         logger.error("UI config overrides rejected at startup (%s) — using defaults", e)
         return []

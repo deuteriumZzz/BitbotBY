@@ -13,6 +13,7 @@ from bitbot.config.registry.model import (
     _G_TRADE,
     Setting,
     _hours_ok,
+    _live,
     _opts,
     _rc,
     _redis_key,
@@ -57,11 +58,13 @@ SETTINGS: Tuple[Setting, ...] = (
         _G_TRADE,
         "Как часто бот проверяет рынок",
         "int",
-        30,
+        900,
         min=10,
         max=3600,
         unit="с",
-        hint="Пауза между циклами. Меньше — быстрее реакция, но больше AI-запросов.",
+        hint="Пауза между циклами. Меньше — быстрее реакция, но больше AI-запросов. "
+        "У каждого профиля монет своя, смена профиля вернёт её.",
+        **_redis_key(keys.TRADING_INTERVAL, "get_trading_interval"),
     ),
     Setting(
         "SCAN_TOP_N",
@@ -81,7 +84,7 @@ SETTINGS: Tuple[Setting, ...] = (
         "str",
         "BTC/USDT",
         attr="SYMBOL",
-        hint="Используется, когда сканер не нашёл кандидатов.",
+        hint="По ней бот судит о режиме рынка и всплеске волатильности.",
     ),
     Setting(
         "TRADING_HOURS",
@@ -159,8 +162,16 @@ SETTINGS: Tuple[Setting, ...] = (
         max=5,
         step=0.1,
         unit="× ATR",
+        **_live("TRAILING_STOP_ATR_MULT"),
     ),
-    Setting("PARTIAL_TP_ENABLED", _G_EXIT, "Частичная фиксация прибыли", "bool", True),
+    Setting(
+        "PARTIAL_TP_ENABLED",
+        _G_EXIT,
+        "Частичная фиксация прибыли",
+        "bool",
+        True,
+        **_live("PARTIAL_TP_ENABLED"),
+    ),
     Setting(
         "PARTIAL_TP_TRIGGER",
         _G_EXIT,
@@ -171,6 +182,7 @@ SETTINGS: Tuple[Setting, ...] = (
         max=0.95,
         step=0.05,
         hint="Какую часть пути до тейк-профита должна пройти цена.",
+        **_live("PARTIAL_TP_TRIGGER"),
     ),
     Setting(
         "PARTIAL_TP_FRACTION",
@@ -181,6 +193,7 @@ SETTINGS: Tuple[Setting, ...] = (
         min=0.1,
         max=0.9,
         step=0.05,
+        **_live("PARTIAL_TP_FRACTION"),
     ),
     Setting(
         "MIN_SIGNAL_CONFIDENCE",
@@ -217,6 +230,7 @@ SETTINGS: Tuple[Setting, ...] = (
         max=1,
         step=0.05,
         hint="0 — фильтр выключен.",
+        **_live("MAX_CORRELATION"),
     ),
     Setting(
         "MAX_CORRELATION_PAPER",
@@ -227,6 +241,7 @@ SETTINGS: Tuple[Setting, ...] = (
         min=0,
         max=1,
         step=0.05,
+        **_live("MAX_CORRELATION_PAPER"),
     ),
     Setting(
         "CORRELATION_WINDOW",
@@ -237,6 +252,7 @@ SETTINGS: Tuple[Setting, ...] = (
         min=10,
         max=500,
         unit="свечей",
+        **_live("CORRELATION_WINDOW"),
     ),
     Setting(
         "MIN_VOLUME_USDT",
@@ -273,6 +289,7 @@ SETTINGS: Tuple[Setting, ...] = (
         max=5,
         step=0.01,
         unit="%",
+        **_live("MAX_SPREAD_PCT"),
     ),
     Setting(
         "VOLUME_SPIKE_THRESHOLD",

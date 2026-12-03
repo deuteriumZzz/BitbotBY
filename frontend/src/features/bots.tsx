@@ -18,7 +18,7 @@ import { Icon } from "../components/icon";
 import { Q, hideTip, showTip } from "../components/tooltip";
 import { STRATEGY_INFO } from "./strategyInfo";
 import { ParamInput, ParamList } from "./params";
-import { templateValues } from "./rules";
+import { templateOf, templateValues } from "./rules";
 
 export const STRATEGY_NAME: Record<string, string> = {
   context_signal: "Сигнал контекста",
@@ -144,8 +144,9 @@ export const profileName = (p: string): string => PROFILES.find(([v]) => v === p
 
 // ── Как рискуем: пресеты + ручная настройка ───────────────────────────────────
 
-/** Ключ пресета риска, совпадающего с настройками; undefined — свои настройки. */
-export function presetOf(c: ConfigValues, presets: Record<string, RiskPreset>): string | undefined {
+/** Ключ пресета риска, совпадающего с настройками; undefined — свои настройки. Пороги защиты пресет
+ * тоже ставит, поэтому сверяем и их: иначе после правки порога вернуть пресет нажатием было нельзя. */
+export function presetOf(c: ConfigValues, presets: Record<string, RiskPreset>, schema: SettingDef[]): string | undefined {
   const now: RiskPreset = {
     MAX_POSITIONS: cfg(c, "MAX_POSITIONS", 3),
     RISK_PER_TRADE: cfg(c, "RISK_PER_TRADE", 0.02),
@@ -153,7 +154,8 @@ export function presetOf(c: ConfigValues, presets: Record<string, RiskPreset>): 
     LEVERAGE_MODE: cfg<LevMode>(c, "LEVERAGE_MODE", "volatility"),
   };
   return Object.entries(presets).find(
-    ([, p]) =>
+    ([k, p]) =>
+      (!(k in PRESET_TPL) || templateOf(c, schema) === PRESET_TPL[k as keyof typeof PRESET_TPL]) &&
       p.MAX_POSITIONS === now.MAX_POSITIONS &&
       Math.abs(p.RISK_PER_TRADE - now.RISK_PER_TRADE) < 1e-9 &&
       p.DRAWDOWN_SCALE_ENABLED === now.DRAWDOWN_SCALE_ENABLED &&
@@ -209,6 +211,12 @@ const OPS_ICON: Record<string, ReactNode> = {
   FUNDING_IN_PNL: <HandCoins />,
 };
 
+const OPS_GROUPS = [
+  ["act", "Сделки и учёт"],
+  ["ai", "Проверка AI"],
+  ["watch", "Только наблюдают"],
+] as const;
+
 /** Что защищает бота и смотрит за ним: каждую функцию можно включить и выключить. */
 export function OpsCard() {
   const ops = useStore((s) => s.opsStatus);
@@ -249,11 +257,20 @@ export function OpsCard() {
               </div>
             </div>
           )}
-          {v.lines.map((l) => (
-            <IRow key={l.key} icon={OPS_ICON[l.key]} title={l.label} tip={l.hint} sub={l.sub || undefined} off={l.state === "off"} tone={l.alarm ? "bad" : l.state === "ok" ? "ok" : undefined}>
-              <Toggle on={l.state !== "off"} label={l.label} onChange={(v) => void actions.patchConfig({ [l.key]: v })} />
-            </IRow>
-          ))}
+          {OPS_GROUPS.map(([role, name]) => {
+            const lines = v.lines.filter((l) => l.role === role);
+            if (!lines.length) return null;
+            return (
+              <div className="ops-g" key={role} role="group" aria-label={name}>
+                <h3>{name}</h3>
+                {lines.map((l) => (
+                  <IRow key={l.key} icon={OPS_ICON[l.key]} title={l.label} tip={l.hint} sub={l.sub || undefined} off={l.state === "off"} tone={l.alarm ? "bad" : l.state === "ok" ? "ok" : undefined}>
+                    <Toggle on={l.state !== "off"} label={l.label} onChange={(v) => void actions.patchConfig({ [l.key]: v })} />
+                  </IRow>
+                ))}
+              </div>
+            );
+          })}
         </>
       )}
     </article>
@@ -296,9 +313,9 @@ function EntryFilters({ paperNow }: { paperNow: boolean }) {
           <IRow
             icon={<LinkSimple />}
             title="Похожесть на открытые"
-            tip="Монеты, которые ходят вместе, — это одна и та же ставка. Бот не откроет новую, если её движение похоже на уже открытую сильнее порога. Заработает после перезапуска бота."
+            tip="Монеты, которые ходят вместе, — это одна и та же ставка. Бот не откроет новую, если её движение похоже на уже открытую сильнее порога."
             off={!corrNow}
-            sub={corrNow ? `пропускать, если похожа больше чем на ${share(corrNow)} ↻` : "фильтр выключен ↻"}
+            sub={corrNow ? `пропускать, если похожа больше чем на ${share(corrNow)}` : "фильтр выключен"}
           >
             {corrNow > 0 && <ParamInput d={corr} label={`Макс. похожесть, ${who}`} />}
             <Toggle on={corrNow > 0} label={`Фильтр похожих монет, ${who}`} onChange={(on) => void actions.patchConfig({ [corr.key]: on ? Number(corr.default) : 0 })} />
@@ -316,7 +333,7 @@ export function RiskCard({ simple = false }: { simple?: boolean }) {
   const presets = useStore((s) => s.riskPresets);
   const balance = useStore((s) => s.balance);
   const paper = useStore((s) => s.bot?.paper ?? true);
-  const active = presetOf(c, presets);
+  const active = presetOf(c, presets, schema);
   // Пока не трогали, раскрыто только у «Своих настроек»; дальше решает нажатие.
   const [open, setOpen] = useState<boolean | null>(null);
   const manual = open ?? (active === undefined && Object.keys(presets).length > 0);
@@ -476,7 +493,7 @@ export function RiskCard({ simple = false }: { simple?: boolean }) {
             <ParamList keys={KILL} />
           </div>
           <p className="note-soon">
-            Поменяли вручную — вверху «Свои настройки». Пресет можно выбрать снова в любой момент. ↻ — заработает после перезапуска бота. Уменьшение сделок
+            Поменяли вручную — вверху «Свои настройки». Пресет можно выбрать снова в любой момент. Всё меняется сразу, без перезапуска; размер и плечо — для новых сделок. Уменьшение сделок
             при просадке — в «Правилах защиты».
           </p>
         </div>
@@ -613,7 +630,9 @@ export function WhatCard() {
       </div>
       <div className="field">
         <div className="field-h">
-          <span>Профиль рынка</span>
+          <span>
+            Профиль рынка <Q tip="Меняется сразу. Вместе с монетами профиль ставит свои размер сделки, стоп, свечи и паузу между проверками. Свои числа задайте после выбора профиля." />
+          </span>
           {seasonAuto && <span className="pill">авто по сезону</span>}
         </div>
         <Tiles

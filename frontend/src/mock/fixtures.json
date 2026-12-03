@@ -91,15 +91,15 @@
    "group": "Торговля",
    "label": "Как часто бот проверяет рынок",
    "type": "int",
-   "default": 30,
+   "default": 900,
    "min": 10,
    "max": 3600,
    "step": null,
    "unit": "с",
    "options": [],
-   "hint": "Пауза между циклами. Меньше — быстрее реакция, но больше AI-запросов.",
+   "hint": "Пауза между циклами. Меньше — быстрее реакция, но больше AI-запросов. У каждого профиля монет своя, смена профиля вернёт её.",
    "readonly": false,
-   "hot": false,
+   "hot": true,
    "basic": false
   },
   {
@@ -113,7 +113,7 @@
    "step": null,
    "unit": "",
    "options": [],
-   "hint": "Топ монет по объёму за 24 часа.",
+   "hint": "Топ монет по обороту за 24 часа. У каждого профиля своё число.",
    "readonly": false,
    "hot": true,
    "basic": true
@@ -129,7 +129,7 @@
    "step": null,
    "unit": "",
    "options": [],
-   "hint": "Используется, когда сканер не нашёл кандидатов.",
+   "hint": "По ней бот судит о режиме рынка и всплеске волатильности.",
    "readonly": false,
    "hot": false,
    "basic": false
@@ -284,7 +284,7 @@
    "options": [],
    "hint": "Потолок доли баланса в одной позиции. Не действует на сделки по доверенным каналам: у них свой объём.",
    "readonly": false,
-   "hot": false,
+   "hot": true,
    "basic": false
   },
   {
@@ -298,9 +298,9 @@
    "step": 0.005,
    "unit": "",
    "options": [],
-   "hint": "Профиль рынка может задать свой.",
+   "hint": "Для сделок по стратегиям: AI ставит стоп сам. У каждого профиля монет свой, смена профиля вернёт его. Действует на новые сделки.",
    "readonly": false,
-   "hot": false,
+   "hot": true,
    "basic": true
   },
   {
@@ -316,7 +316,7 @@
    "options": [],
    "hint": "0 — без ограничения.",
    "readonly": false,
-   "hot": false,
+   "hot": true,
    "basic": false
   },
   {
@@ -380,7 +380,7 @@
    "options": [],
    "hint": "При превышении бот закрывает всё и ждёт новых суток UTC.",
    "readonly": false,
-   "hot": false,
+   "hot": true,
    "basic": true
   },
   {
@@ -396,7 +396,7 @@
    "options": [],
    "hint": "0 — выключено.",
    "readonly": false,
-   "hot": false,
+   "hot": true,
    "basic": false
   },
   {
@@ -412,7 +412,7 @@
    "options": [],
    "hint": "",
    "readonly": false,
-   "hot": false,
+   "hot": true,
    "basic": false
   },
   {
@@ -428,7 +428,7 @@
    "options": [],
    "hint": "От пика баланса. Бот закрывает всё и встаёт на паузу.",
    "readonly": false,
-   "hot": false,
+   "hot": true,
    "basic": true
   },
   {
@@ -444,7 +444,7 @@
    "options": [],
    "hint": "",
    "readonly": false,
-   "hot": false,
+   "hot": true,
    "basic": false
   },
   {
@@ -476,7 +476,7 @@
    "options": [],
    "hint": "Если волатильность выросла во столько раз — закрыть всё и пауза 1 ч.",
    "readonly": false,
-   "hot": false,
+   "hot": true,
    "basic": false
   },
   {
@@ -492,7 +492,7 @@
    "options": [],
    "hint": "",
    "readonly": false,
-   "hot": false,
+   "hot": true,
    "basic": false
   },
   {
@@ -524,7 +524,7 @@
    "options": [],
    "hint": "",
    "readonly": false,
-   "hot": false,
+   "hot": true,
    "basic": false
   },
   {
@@ -540,7 +540,7 @@
    "options": [],
    "hint": "0.5 — сделки вдвое меньше обычных.",
    "readonly": false,
-   "hot": false,
+   "hot": true,
    "basic": false
   },
   {
@@ -556,7 +556,7 @@
    "options": [],
    "hint": "Не входить за 30 мин до и после FOMC, CPI, NFP. Нужен ключ Finnhub.",
    "readonly": false,
-   "hot": false,
+   "hot": true,
    "basic": true
   },
   {
@@ -601,7 +601,7 @@
    "options": [],
    "hint": "",
    "readonly": false,
-   "hot": false,
+   "hot": true,
    "basic": false
   },
   {
@@ -617,7 +617,7 @@
    "options": [],
    "hint": "",
    "readonly": false,
-   "hot": false,
+   "hot": true,
    "basic": false
   },
   {
@@ -633,7 +633,7 @@
    "options": [],
    "hint": "",
    "readonly": false,
-   "hot": false,
+   "hot": true,
    "basic": true
   },
   {
@@ -681,7 +681,7 @@
    "options": [],
    "hint": "",
    "readonly": false,
-   "hot": false,
+   "hot": true,
    "basic": true
   },
   {
@@ -697,7 +697,7 @@
    "options": [],
    "hint": "",
    "readonly": false,
-   "hot": false,
+   "hot": true,
    "basic": true
   },
   {
@@ -713,7 +713,7 @@
    "options": [],
    "hint": "Какую часть пути до тейк-профита должна пройти цена.",
    "readonly": false,
-   "hot": false,
+   "hot": true,
    "basic": false
   },
   {
@@ -729,7 +729,7 @@
    "options": [],
    "hint": "",
    "readonly": false,
-   "hot": false,
+   "hot": true,
    "basic": false
   },
   {
@@ -777,7 +777,7 @@
    "options": [],
    "hint": "0 — фильтр выключен.",
    "readonly": false,
-   "hot": false,
+   "hot": true,
    "basic": false
   },
   {
@@ -793,7 +793,7 @@
    "options": [],
    "hint": "",
    "readonly": false,
-   "hot": false,
+   "hot": true,
    "basic": false
   },
   {
@@ -809,7 +809,7 @@
    "options": [],
    "hint": "",
    "readonly": false,
-   "hot": false,
+   "hot": true,
    "basic": false
   },
   {
@@ -839,7 +839,7 @@
    "step": 1000000,
    "unit": "$",
    "options": [],
-   "hint": "0 — без ограничения. Для Altcoin отсекает BTC и ETH.",
+   "hint": "0 — без ограничения. У каждого профиля своё.",
    "readonly": false,
    "hot": true,
    "basic": false
@@ -857,7 +857,7 @@
    "options": [],
    "hint": "",
    "readonly": false,
-   "hot": false,
+   "hot": true,
    "basic": false
   },
   {
@@ -926,22 +926,6 @@
    "basic": true
   },
   {
-   "key": "PAPER_GUARDS_OFF",
-   "group": "Защита портфеля",
-   "label": "Paper: выключить защиты портфеля",
-   "type": "bool",
-   "default": false,
-   "min": null,
-   "max": null,
-   "step": null,
-   "unit": "",
-   "options": [],
-   "hint": "Только Paper, чтобы быстрее копить сделки. Отключает паузу по монете, всплеск волатильности, паузу на макро-новости, фильтр корреляции, лимит нагрузки портфеля и kill-switch стратегий, а также предупреждения о просадке, дневном лимите и серии убытков. SL/TP и проверка ликвидности остаются. В Live переключатель игнорируется.",
-   "readonly": false,
-   "hot": true,
-   "basic": true
-  },
-  {
    "key": "AI_PROVIDER",
    "group": "AI и решения",
    "label": "AI-провайдер",
@@ -963,50 +947,6 @@
     {
      "value": "gemini",
      "label": "Gemini"
-    },
-    {
-     "value": "cerebras",
-     "label": "Cerebras"
-    },
-    {
-     "value": "openrouter",
-     "label": "OpenRouter"
-    },
-    {
-     "value": "nvidia",
-     "label": "NVIDIA NIM"
-    },
-    {
-     "value": "mistral",
-     "label": "Mistral"
-    },
-    {
-     "value": "github",
-     "label": "GitHub Models"
-    },
-    {
-     "value": "cloudflare",
-     "label": "Cloudflare Workers AI"
-    },
-    {
-     "value": "huggingface",
-     "label": "Hugging Face"
-    },
-    {
-     "value": "ollama_cloud",
-     "label": "Ollama Cloud"
-    },
-    {
-     "value": "cohere",
-     "label": "Cohere"
-    },
-    {
-     "value": "llm7",
-     "label": "LLM7"
-    },
-    {
-     "value": "ollama",
-     "label": "Ollama на компьютере"
     },
     {
      "value": "deepseek",
@@ -1094,7 +1034,7 @@
    "step": null,
    "unit": "",
    "options": [],
-   "hint": "Экономит лимиты: AI спрашивают только о монетах, где три разных подхода видят одну сторону.",
+   "hint": "Экономит лимиты: стратегии смотрят рынок первыми, и AI спрашивают только о монетах, где три разных подхода видят одну сторону. О том же самом — не чаще раза в час. Сам сделок не открывает.",
    "readonly": false,
    "hot": true,
    "basic": false
@@ -1116,61 +1056,20 @@
    "basic": false
   },
   {
-   "key": "ACTIVE_STRATEGY",
-   "group": "AI и решения",
-   "label": "Стратегия по умолчанию",
-   "type": "choice",
-   "default": "ema_crossover",
+   "key": "PAPER_GUARDS_OFF",
+   "group": "Защита портфеля",
+   "label": "Paper: выключить защиты портфеля",
+   "type": "bool",
+   "default": false,
    "min": null,
    "max": null,
    "step": null,
    "unit": "",
-   "options": [
-    {
-     "value": "ema_crossover",
-     "label": "ema_crossover"
-    },
-    {
-     "value": "rsi_momentum",
-     "label": "rsi_momentum"
-    },
-    {
-     "value": "macd_crossover",
-     "label": "macd_crossover"
-    },
-    {
-     "value": "bollinger_bands",
-     "label": "bollinger_bands"
-    },
-    {
-     "value": "scalping",
-     "label": "scalping"
-    },
-    {
-     "value": "swing_trading",
-     "label": "swing_trading"
-    },
-    {
-     "value": "breakout",
-     "label": "breakout"
-    },
-    {
-     "value": "mean_reversion",
-     "label": "mean_reversion"
-    },
-    {
-     "value": "trend_following",
-     "label": "trend_following"
-    },
-    {
-     "value": "volume_spike",
-     "label": "volume_spike"
-    }
-   ],
-   "hint": "",
+   "options": [],
+   "hint": "Только Paper, чтобы быстрее копить сделки. Отключает паузу по монете, всплеск волатильности, паузу на макро-новости, фильтр корреляции, лимит нагрузки портфеля и отключение убыточных стратегий, а также предупреждения о просадке, дневном лимите и серии убытков. SL/TP и проверка ликвидности остаются. В Live переключатель игнорируется.",
    "readonly": false,
-   "hot": false,
-   "basic": false
+   "hot": true,
+   "basic": true
   },
   {
    "key": "LIVE_ALPHA_KILL_ENABLED",
@@ -1185,7 +1084,7 @@
    "options": [],
    "hint": "В live стратегия выключается, если её результат хуже порога.",
    "readonly": false,
-   "hot": false,
+   "hot": true,
    "basic": true
   },
   {
@@ -1201,7 +1100,7 @@
    "options": [],
    "hint": "",
    "readonly": false,
-   "hot": false,
+   "hot": true,
    "basic": false
   },
   {
@@ -1217,7 +1116,7 @@
    "options": [],
    "hint": "",
    "readonly": false,
-   "hot": false,
+   "hot": true,
    "basic": false
   },
   {
@@ -1282,6 +1181,70 @@
    "hint": "Монета оценивается только по свежим постам за это время.",
    "readonly": false,
    "hot": true,
+   "basic": false
+  },
+  {
+   "key": "SENTIMENT_POLL_INTERVAL",
+   "group": "Новости и соцсети",
+   "label": "Опрашивать Twitter каждые",
+   "type": "int",
+   "default": 300,
+   "min": 60,
+   "max": 3600,
+   "step": null,
+   "unit": "с",
+   "options": [],
+   "hint": "Посты Telegram приходят сразу, без опроса.",
+   "readonly": false,
+   "hot": false,
+   "basic": false
+  },
+  {
+   "key": "SENTIMENT_CACHE_TTL",
+   "group": "Новости и соцсети",
+   "label": "Хранить оценку настроения",
+   "type": "int",
+   "default": 600,
+   "min": 60,
+   "max": 7200,
+   "step": null,
+   "unit": "с",
+   "options": [],
+   "hint": "",
+   "readonly": false,
+   "hot": false,
+   "basic": false
+  },
+  {
+   "key": "SENTIMENT_BUY_THRESHOLD",
+   "group": "Новости и соцсети",
+   "label": "Порог покупки по настроению",
+   "type": "float",
+   "default": 0.4,
+   "min": 0,
+   "max": 1,
+   "step": 0.05,
+   "unit": "",
+   "options": [],
+   "hint": "",
+   "readonly": false,
+   "hot": false,
+   "basic": false
+  },
+  {
+   "key": "SENTIMENT_SELL_THRESHOLD",
+   "group": "Новости и соцсети",
+   "label": "Порог продажи по настроению",
+   "type": "float",
+   "default": -0.4,
+   "min": -1,
+   "max": 0,
+   "step": 0.05,
+   "unit": "",
+   "options": [],
+   "hint": "",
+   "readonly": false,
+   "hot": false,
    "basic": false
   },
   {
@@ -1397,70 +1360,6 @@
    "basic": false
   },
   {
-   "key": "SENTIMENT_POLL_INTERVAL",
-   "group": "Новости и соцсети",
-   "label": "Опрашивать Twitter каждые",
-   "type": "int",
-   "default": 300,
-   "min": 60,
-   "max": 3600,
-   "step": null,
-   "unit": "с",
-   "options": [],
-   "hint": "Посты Telegram приходят сразу, без опроса.",
-   "readonly": false,
-   "hot": false,
-   "basic": false
-  },
-  {
-   "key": "SENTIMENT_CACHE_TTL",
-   "group": "Новости и соцсети",
-   "label": "Хранить оценку настроения",
-   "type": "int",
-   "default": 600,
-   "min": 60,
-   "max": 7200,
-   "step": null,
-   "unit": "с",
-   "options": [],
-   "hint": "",
-   "readonly": false,
-   "hot": false,
-   "basic": false
-  },
-  {
-   "key": "SENTIMENT_BUY_THRESHOLD",
-   "group": "Новости и соцсети",
-   "label": "Порог покупки по настроению",
-   "type": "float",
-   "default": 0.4,
-   "min": 0,
-   "max": 1,
-   "step": 0.05,
-   "unit": "",
-   "options": [],
-   "hint": "",
-   "readonly": false,
-   "hot": false,
-   "basic": false
-  },
-  {
-   "key": "SENTIMENT_SELL_THRESHOLD",
-   "group": "Новости и соцсети",
-   "label": "Порог продажи по настроению",
-   "type": "float",
-   "default": -0.4,
-   "min": -1,
-   "max": 0,
-   "step": 0.05,
-   "unit": "",
-   "options": [],
-   "hint": "",
-   "readonly": false,
-   "hot": false,
-   "basic": false
-  },
-  {
    "key": "SEASON_SWITCH_MODE",
    "group": "Сезон рынка",
    "label": "При смене сезона",
@@ -1506,7 +1405,7 @@
    "group": "Обучение SAC и бэктест",
    "label": "Автообучение",
    "type": "choice",
-   "default": "periodic",
+   "default": "disabled",
    "min": null,
    "max": null,
    "step": null,
@@ -1521,7 +1420,7 @@
      "label": "Периодически"
     }
    ],
-   "hint": "«После каждой сделки» — рискованно, только для экспериментов.",
+   "hint": "Новая модель заменяет прежнюю, только если она лучше; допуск — за вами.",
    "readonly": false,
    "hot": true,
    "basic": false
@@ -1623,6 +1522,22 @@
    "basic": false
   },
   {
+   "key": "AUTO_RESUME",
+   "group": "Защита и наблюдение",
+   "label": "Продолжать после сбоя",
+   "type": "bool",
+   "default": false,
+   "min": null,
+   "max": null,
+   "step": null,
+   "unit": "",
+   "options": [],
+   "hint": "Бот упал и поднялся сам: включено — торгует дальше, выключено — ждёт кнопки «Запустить». Упал больше трёх раз за час — ждёт в любом случае. После включения компьютера или сервера бот ждёт кнопки всегда.",
+   "readonly": false,
+   "hot": true,
+   "basic": false
+  },
+  {
    "key": "DATA_QUALITY_GATE",
    "group": "Защита и наблюдение",
    "label": "Нет сделок по плохим данным",
@@ -1633,7 +1548,7 @@
    "step": null,
    "unit": "",
    "options": [],
-   "hint": "",
+   "hint": "Свечи монеты устарели, битые или с дырами — по ней не входим.",
    "readonly": false,
    "hot": true,
    "basic": false
@@ -1649,7 +1564,7 @@
    "step": null,
    "unit": "",
    "options": [],
-   "hint": "",
+   "hint": "Проверенная копия раз в сутки и при запуске бота, хранятся последние 7.",
    "readonly": false,
    "hot": true,
    "basic": false
@@ -1665,7 +1580,7 @@
    "step": null,
    "unit": "",
    "options": [],
-   "hint": "",
+   "hint": "Живой поток Bybit рядом с обычными запросами: сверяет цены. На сделки не влияет.",
    "readonly": false,
    "hot": true,
    "basic": false
@@ -1681,7 +1596,7 @@
    "step": null,
    "unit": "",
    "options": [],
-   "hint": "",
+   "hint": "Пишет в журнал, пропустил бы сделку единый контроль риска. Сделки не блокирует.",
    "readonly": false,
    "hot": true,
    "basic": false
@@ -1697,7 +1612,7 @@
    "step": null,
    "unit": "",
    "options": [],
-   "hint": "",
+   "hint": "Убирает из заголовков скрытые команды, чтобы новость не управляла AI.",
    "readonly": false,
    "hot": true,
    "basic": false
@@ -1713,39 +1628,7 @@
    "step": null,
    "unit": "",
    "options": [],
-   "hint": "",
-   "readonly": false,
-   "hot": true,
-   "basic": false
-  },
-  {
-   "key": "TELEGRAM_NOTIFY",
-   "group": "Мониторинг и логи",
-   "label": "Присылать уведомления",
-   "type": "bool",
-   "default": true,
-   "min": null,
-   "max": null,
-   "step": null,
-   "unit": "",
-   "options": [],
-   "hint": "",
-   "readonly": false,
-   "hot": true,
-   "basic": false
-  },
-  {
-   "key": "AUTO_RESUME",
-   "group": "Защита и наблюдение",
-   "label": "Продолжать после сбоя",
-   "type": "bool",
-   "default": false,
-   "min": null,
-   "max": null,
-   "step": null,
-   "unit": "",
-   "options": [],
-   "hint": "",
+   "hint": "Ответ с выдуманной ценой или стопом не с той стороны отбрасывается.",
    "readonly": false,
    "hot": true,
    "basic": false
@@ -1755,13 +1638,13 @@
    "group": "Защита и наблюдение",
    "label": "Память решений для AI",
    "type": "bool",
-   "default": true,
+   "default": false,
    "min": null,
    "max": null,
    "step": null,
    "unit": "",
    "options": [],
-   "hint": "",
+   "hint": "В запрос к AI добавляется, чем кончились похожие решения бота.",
    "readonly": false,
    "hot": true,
    "basic": false
@@ -1777,7 +1660,23 @@
    "step": null,
    "unit": "",
    "options": [],
-   "hint": "",
+   "hint": "Выплаты funding по фьючерсам входят в результат сделки.",
+   "readonly": false,
+   "hot": true,
+   "basic": false
+  },
+  {
+   "key": "TELEGRAM_NOTIFY",
+   "group": "Мониторинг и логи",
+   "label": "Присылать уведомления",
+   "type": "bool",
+   "default": true,
+   "min": null,
+   "max": null,
+   "step": null,
+   "unit": "",
+   "options": [],
+   "hint": "Выключено — бот не пишет в Telegram совсем, тревоги тоже. Остаются вход, приглашения и вопрос о сделке, если вы подтверждаете сделки вручную.",
    "readonly": false,
    "hot": true,
    "basic": false
@@ -1811,7 +1710,7 @@
    "options": [],
    "hint": "",
    "readonly": false,
-   "hot": false,
+   "hot": true,
    "basic": false
   },
   {
@@ -1890,7 +1789,7 @@
    "step": null,
    "unit": "",
    "options": [],
-   "hint": "Меняется только в .env: настройки сами хранятся в Redis.",
+   "hint": "Задаёт лаунчер или сервер: настройки сами хранятся в Redis.",
    "readonly": true,
    "hot": false,
    "basic": false
@@ -1900,13 +1799,13 @@
    "group": "Сервер",
    "label": "Порт health-сервера",
    "type": "int",
-   "default": 8080,
+   "default": 8081,
    "min": null,
    "max": null,
    "step": null,
    "unit": "",
    "options": [],
-   "hint": "Меняется только в .env и docker-compose.",
+   "hint": "Задаётся в docker-compose.",
    "readonly": true,
    "hot": false,
    "basic": false
@@ -1931,7 +1830,7 @@
  "config": {
   "MARKET_TYPE": {
    "value": "linear",
-   "source": "default"
+   "source": "live"
   },
   "TESTNET": {
    "value": false,
@@ -1939,15 +1838,15 @@
   },
   "TIMEFRAME": {
    "value": "15m",
-   "source": "default"
+   "source": "live"
   },
   "TRADING_INTERVAL": {
-   "value": 30,
-   "source": "default"
+   "value": 900,
+   "source": "live"
   },
   "SCAN_TOP_N": {
    "value": 20,
-   "source": "default"
+   "source": "live"
   },
   "TRADING_SYMBOL": {
    "value": "BTC/USDT",
@@ -1955,19 +1854,19 @@
   },
   "TRADING_HOURS": {
    "value": "",
-   "source": "default"
+   "source": "live"
   },
   "AUTO_EXECUTE": {
    "value": false,
-   "source": "default"
+   "source": "live"
   },
   "TELEGRAM_CONFIRM_TIMEOUT": {
    "value": 60,
-   "source": "default"
+   "source": "live"
   },
   "CONFIRM_ON_TIMEOUT": {
    "value": "execute",
-   "source": "default"
+   "source": "live"
   },
   "INITIAL_BALANCE": {
    "value": 10000.0,
@@ -1979,143 +1878,143 @@
   },
   "RISK_PER_TRADE": {
    "value": 0.02,
-   "source": "default"
+   "source": "live"
   },
   "MAX_POSITIONS": {
    "value": 3,
-   "source": "default"
+   "source": "live"
   },
   "MAX_POSITION_SIZE": {
    "value": 0.1,
-   "source": "default"
+   "source": "live"
   },
   "STOP_LOSS_PERCENT": {
    "value": 0.05,
-   "source": "default"
+   "source": "live"
   },
   "MAX_PORTFOLIO_EXPOSURE": {
    "value": 1.5,
-   "source": "default"
+   "source": "live"
   },
   "DAILY_LOSS_LIMIT": {
    "value": 0.05,
-   "source": "default"
+   "source": "live"
   },
   "CIRCUIT_BREAKER_LOSSES": {
    "value": 3,
-   "source": "default"
+   "source": "live"
   },
   "SYMBOL_COOLDOWN_HOURS": {
    "value": 3.0,
-   "source": "default"
+   "source": "live"
   },
   "MAX_DRAWDOWN_PERCENT": {
    "value": 0.2,
-   "source": "default"
+   "source": "live"
   },
   "DRAWDOWN_HALT_HOURS": {
    "value": 4.0,
-   "source": "default"
+   "source": "live"
   },
   "DRAWDOWN_CONFIRM_CYCLES": {
    "value": 3,
-   "source": "default"
+   "source": "live"
   },
   "ATR_SPIKE_MULT": {
    "value": 3.0,
-   "source": "default"
+   "source": "live"
   },
   "ATR_SPIKE_LOOKBACK": {
    "value": 20,
-   "source": "default"
+   "source": "live"
   },
   "DRAWDOWN_SCALE_ENABLED": {
    "value": true,
-   "source": "default"
+   "source": "live"
   },
   "DRAWDOWN_SCALE_THRESHOLD": {
    "value": 0.1,
-   "source": "default"
+   "source": "live"
   },
   "DRAWDOWN_SCALE_FACTOR": {
    "value": 0.5,
-   "source": "default"
+   "source": "live"
   },
   "MACRO_BLACKOUT_ENABLED": {
    "value": true,
-   "source": "default"
+   "source": "live"
   },
   "LEVERAGE_MODE": {
    "value": "volatility",
-   "source": "default"
+   "source": "live"
   },
   "LEVERAGE": {
    "value": 3,
-   "source": "default"
+   "source": "live"
   },
   "LEVERAGE_MIN": {
    "value": 1,
-   "source": "default"
+   "source": "live"
   },
   "LEVERAGE_MAX": {
    "value": 5,
-   "source": "default"
+   "source": "live"
   },
   "LEVERAGE_TARGET_RISK": {
    "value": 0.01,
-   "source": "default"
+   "source": "live"
   },
   "LEVERAGE_DD_THRESHOLD": {
    "value": 0.15,
-   "source": "default"
+   "source": "live"
   },
   "TRAILING_STOP_ATR_MULT": {
    "value": 1.0,
-   "source": "default"
+   "source": "live"
   },
   "PARTIAL_TP_ENABLED": {
    "value": true,
-   "source": "default"
+   "source": "live"
   },
   "PARTIAL_TP_TRIGGER": {
    "value": 0.6,
-   "source": "default"
+   "source": "live"
   },
   "PARTIAL_TP_FRACTION": {
    "value": 0.5,
-   "source": "default"
+   "source": "live"
   },
   "MIN_SIGNAL_CONFIDENCE": {
    "value": 0.65,
-   "source": "default"
+   "source": "live"
   },
   "MIN_SIGNAL_CONFIDENCE_PAPER": {
    "value": 0.6,
-   "source": "default"
+   "source": "live"
   },
   "MAX_CORRELATION": {
    "value": 0.7,
-   "source": "default"
+   "source": "live"
   },
   "MAX_CORRELATION_PAPER": {
    "value": 0.85,
-   "source": "default"
+   "source": "live"
   },
   "CORRELATION_WINDOW": {
    "value": 50,
-   "source": "default"
+   "source": "live"
   },
   "MIN_VOLUME_USDT": {
    "value": 1000000.0,
-   "source": "default"
+   "source": "live"
   },
   "MAX_VOLUME_USDT": {
    "value": 0.0,
-   "source": "default"
+   "source": "live"
   },
   "MAX_SPREAD_PCT": {
    "value": 0.3,
-   "source": "default"
+   "source": "live"
   },
   "VOLUME_SPIKE_THRESHOLD": {
    "value": 2.5,
@@ -2123,15 +2022,15 @@
   },
   "MODE": {
    "value": "ai",
-   "source": "default"
+   "source": "live"
   },
   "AI_PROVIDER": {
    "value": "auto",
-   "source": "default"
+   "source": "live"
   },
   "CHRONOS_ENABLED": {
    "value": false,
-   "source": "default"
+   "source": "live"
   },
   "AI_DAILY_BUDGET": {
    "value": 200,
@@ -2139,27 +2038,23 @@
   },
   "AI_ORCHESTRATOR": {
    "value": false,
-   "source": "default"
+   "source": "live"
   },
   "AI_MAX_SYMBOLS": {
    "value": 30,
    "source": "default"
   },
-  "ACTIVE_STRATEGY": {
-   "value": "ema_crossover",
-   "source": "default"
-  },
   "LIVE_ALPHA_KILL_ENABLED": {
    "value": true,
-   "source": "default"
+   "source": "live"
   },
   "LIVE_ALPHA_KILL_MIN_TRADES": {
    "value": 20,
-   "source": "default"
+   "source": "live"
   },
   "LIVE_ALPHA_KILL_EV_THRESHOLD": {
    "value": -0.5,
-   "source": "default"
+   "source": "live"
   },
   "NEWS_UPDATE_INTERVAL": {
    "value": 900,
@@ -2171,7 +2066,7 @@
   },
   "TELEGRAM_SENTIMENT_CHANNELS": {
    "value": "CryptoMoonAlerts,pumpsignalscrypto,memecoinsnews",
-   "source": "default"
+   "source": "live"
   },
   "SENTIMENT_POLL_INTERVAL": {
    "value": 300,
@@ -2191,7 +2086,7 @@
   },
   "SEASON_SWITCH_MODE": {
    "value": "alert",
-   "source": "default"
+   "source": "live"
   },
   "SEASON_CHECK_INTERVAL_H": {
    "value": 4.0,
@@ -2199,23 +2094,23 @@
   },
   "ONLINE_LEARNING_MODE": {
    "value": "periodic",
-   "source": "default"
+   "source": "live"
   },
   "ONLINE_LEARNING_TRIGGER": {
    "value": 50,
-   "source": "default"
+   "source": "live"
   },
   "TRAIN_TOP_N": {
    "value": 20,
-   "source": "default"
+   "source": "live"
   },
   "TRAIN_MIN_CANDLES": {
    "value": 2880,
-   "source": "default"
+   "source": "live"
   },
   "TOTAL_TIMESTEPS": {
    "value": 50000,
-   "source": "default"
+   "source": "live"
   },
   "BT_HOLDOUT_RATIO": {
    "value": 0.2,
@@ -2227,7 +2122,7 @@
   },
   "SILENT_DEATH_HOURS": {
    "value": 6.0,
-   "source": "default"
+   "source": "live"
   },
   "REGIME_CACHE_TTL": {
    "value": 300,
@@ -2255,99 +2150,103 @@
   },
   "LOCAL_FALLBACK": {
    "value": false,
-   "source": "default"
+   "source": "live"
   },
   "PAPER_GUARDS_OFF": {
    "value": false,
-   "source": "default"
+   "source": "live"
   },
   "QUIET_HOURS": {
    "value": "",
-   "source": "default"
+   "source": "live"
   },
   "TELEGRAM_WINDOW_MIN": {
    "value": 60,
-   "source": "default"
+   "source": "live"
   },
   "TELEGRAM_TRUSTED_TRADING": {
    "value": false,
-   "source": "default"
+   "source": "live"
   },
   "TELEGRAM_TRUSTED_CHANNELS": {
    "value": "cryptomoonalerts",
-   "source": "default"
+   "source": "live"
   },
   "TELEGRAM_TRUSTED_RISK": {
    "value": 0.005,
-   "source": "default"
+   "source": "live"
   },
   "TELEGRAM_TRUSTED_SLOTS": {
    "value": 2,
-   "source": "default"
+   "source": "live"
   },
   "TELEGRAM_TRUSTED_SL": {
    "value": 0.03,
-   "source": "default"
+   "source": "live"
   },
   "TELEGRAM_TRUSTED_DEDUP_MIN": {
    "value": 30,
-   "source": "default"
+   "source": "live"
   },
   "TELEGRAM_TRUSTED_UNTRUST": {
    "value": 0,
-   "source": "default"
+   "source": "live"
   },
   "STRESS_LIMIT": {
    "value": 0.0,
-   "source": "default"
+   "source": "live"
   },
   "LIVE_CAPITAL_SHARE": {
    "value": 1.0,
-   "source": "default"
+   "source": "live"
   },
   "META_GATE": {
    "value": false,
-   "source": "default"
+   "source": "live"
   },
   "DATA_QUALITY_GATE": {
    "value": true,
-   "source": "default"
+   "source": "live"
   },
   "DB_BACKUP_ENABLED": {
    "value": true,
-   "source": "default"
+   "source": "live"
   },
   "WS_SHADOW_ENABLED": {
    "value": true,
-   "source": "default"
+   "source": "live"
   },
   "RISK_GATE_SHADOW": {
    "value": true,
-   "source": "default"
+   "source": "live"
   },
   "AI_SANITIZE_PROMPT": {
    "value": true,
-   "source": "default"
+   "source": "live"
   },
   "AI_STRICT_VALIDATION": {
    "value": true,
-   "source": "default"
+   "source": "live"
   },
   "AI_RAG_CONTEXT": {
    "value": false,
-   "source": "default"
+   "source": "live"
   },
   "FUNDING_IN_PNL": {
    "value": true,
-   "source": "default"
+   "source": "live"
   },
   "AUTO_RESUME": {
    "value": false,
-   "source": "default"
+   "source": "live"
   },
   "TELEGRAM_NOTIFY": {
    "value": true,
-   "source": "default"
+   "source": "live"
+  },
+  "FORECASTER": {
+   "value": "chronos",
+   "source": "live"
   }
  },
  "secrets": [

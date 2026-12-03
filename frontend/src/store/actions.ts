@@ -24,6 +24,8 @@ export const st = () => useStore.getState();
 export interface PatchResult {
   applied_hot: string[];
   pending_restart: string[];
+  /** Бот не принял значение (например, предел отбора монет меньше нижнего). */
+  failed?: string[];
 }
 
 export const actions = {
@@ -41,7 +43,15 @@ export const actions = {
       await command("POST", EP.job(id), profile ? { profile, ...choice } : undefined);
       useStore.setState((s) => ({ jobs: { ...s.jobs, [id]: { running: true, info: { pct: 0, profile } } } }));
     }),
-  resetConfig: () => st().act(() => api("POST", EP.configReset), "Настройки сброшены к значениям из .env"),
+  async resetConfig(): Promise<PatchResult | null> {
+    let out: PatchResult | null = null;
+    await st().act(async () => {
+      out = await api<PatchResult>("POST", EP.configReset);
+      // Сброс меняет всё сразу: перечитываем, не дожидаясь события.
+      await Promise.all([st().loadConfig(), st().loadStrategies(), st().loadSymbols(), st().loadAlerts(), st().loadState(), st().loadAi()].map((p) => p.catch(() => undefined)));
+    }, "Все настройки бота — начальные");
+    return out;
+  },
   approveModel: (profile: string) =>
     st().act(() => command("POST", EP.modelApprove, { profile }), "Модель допущена к Paper"),
   rollbackModel: (profile: string) => st().act(() => command("POST", EP.modelRollback, { profile }), "Вернулась прежняя модель — бот возьмёт её в следующем цикле"),
@@ -72,6 +82,11 @@ export const actions = {
     });
     if (!ok || !result) return null;
     const r: PatchResult = result;
+    if (r.failed?.length) {
+      st().say(`Не сохранено: ${r.failed.map((k) => st().schema.find((d) => d.key === k)?.label ?? k).join(", ")}.`);
+      await st().loadConfig().catch(() => undefined);
+      return null;
+    }
     const text = r.pending_restart.length
       ? `Сразу: ${r.applied_hot.length}. После перезапуска: ${r.pending_restart.length}.`
       : "Применено — бот уже работает с новыми настройками";
@@ -81,7 +96,13 @@ export const actions = {
     return r;
   },
   setProfile: (name: string) =>
-    st().act(() => api("POST", EP.profile, { name }).then(() => st().loadState()), "Профиль рынка переключён"),
+    st().act(async () => {
+      await api("POST", EP.profile, { name });
+      await Promise.all([st().loadState(), st().loadConfig()]);
+      // Профиль ставит свои числа вместо ваших — говорим какие.
+      const pct = (k: string) => `${+(Number(st().config[k]?.value) * 100).toFixed(2)}%`;
+      st().say(`Профиль переключён. Размер сделки теперь ${pct("RISK_PER_TRADE")}, стоп ${pct("STOP_LOSS_PERCENT")}.`);
+    }),
   setStrategy: (name: string, enabled: boolean) =>
     st().act(() => api("PATCH", EP.strategy(name), { enabled }).then(() => st().loadStrategies())),
   /** Включить или выключить сразу несколько. */

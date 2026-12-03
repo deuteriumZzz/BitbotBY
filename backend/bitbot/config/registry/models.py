@@ -11,10 +11,8 @@ from bitbot.config.registry.model import (
     _G_AI,
     _G_SAC,
     _G_SEASON,
-    _STRATEGIES,
     Setting,
     _hot,
-    _opts,
     _rc,
 )
 
@@ -104,15 +102,6 @@ SETTINGS: Tuple[Setting, ...] = (
         **_hot("AI_ORCHESTRATOR"),
     ),
     Setting("AI_MAX_SYMBOLS", _G_AI, "Монет в AI за цикл", "int", 30, min=1, max=100),
-    Setting(
-        "ACTIVE_STRATEGY",
-        _G_AI,
-        "Стратегия по умолчанию",
-        "choice",
-        "ema_crossover",
-        options=_opts(*_STRATEGIES),
-        attr="DEFAULT_STRATEGY",
-    ),
     Setting(
         "SEASON_SWITCH_MODE",
         _G_SEASON,

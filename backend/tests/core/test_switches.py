@@ -249,6 +249,41 @@ async def test_every_guard_switch_takes_effect_without_restart(guard_bot):
             assert getattr(Config, key) is value
 
 
+async def test_risk_thresholds_take_effect_without_restart(guard_bot, monkeypatch):
+    """Порог, изменённый в приложении, бот берёт за пару секунд; сброс возвращает прежний."""
+    import os
+
+    from bitbot.config import registry as reg
+    from bitbot.market.correlation_filter import CorrelationFilter
+    from bitbot.workers import ops
+
+    bot, switches, _ = guard_bot
+    factory = {k: getattr(Config, k) for k in reg.LIVE_KEYS}
+    for k in reg.LIVE_KEYS:  # вернуть после теста и Config, и окружение
+        monkeypatch.setattr(Config, k, factory[k])
+        monkeypatch.setenv(k, str(factory[k]))
+    bot.corr_filter = CorrelationFilter(window=50, max_corr=0.85)
+    defaults = {**switches, **factory}
+    assert ops.apply_switches(bot, defaults) == []
+    for k in reg.LIVE_KEYS:
+        s = reg.BY_KEY[k]
+        new = not factory[k] if s.type == "bool" else s.min
+        bot._runtime_config.set_hot(k, new)
+        assert ops.apply_switches(bot, defaults) == ([k] if new != factory[k] else [])
+        assert getattr(Config, k) == new, k
+    assert bot.corr_filter._window == Config.CORRELATION_WINDOW == 10
+    assert bot._silent_death_hours == Config.SILENT_DEATH_HOURS
+    assert os.environ["LEVERAGE_MAX"] == "1"  # его увидят обучение и бэктест
+
+    bot._runtime_config.set_hot("DAILY_LOSS_LIMIT", 99)  # битая запись
+    ops.apply_switches(bot, defaults)
+    assert Config.DAILY_LOSS_LIMIT == factory["DAILY_LOSS_LIMIT"]
+
+    bot._runtime_config.reset_to_defaults([])
+    ops.apply_switches(bot, defaults)
+    assert {k: getattr(Config, k) for k in reg.LIVE_KEYS} == factory
+
+
 async def test_switch_starts_and_stops_its_background_work(guard_bot):
     from bitbot.workers import ops
 

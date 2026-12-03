@@ -72,11 +72,11 @@ def test_validate_patch_leverage_min_max():
 def test_apply_patch_hot_and_restart():
     r, rc = FakeRedis(), MagicMock()
     rc.set_max_positions.return_value = True
-    result = reg.apply_patch(rc, r, {"MAX_POSITIONS": 4, "ATR_SPIKE_MULT": 4.0})
+    result = reg.apply_patch(rc, r, {"MAX_POSITIONS": 4, "VOLUME_SPIKE_THRESHOLD": 4.0})
     rc.set_max_positions.assert_called_once_with(4)
     assert result["applied_hot"] == ["MAX_POSITIONS"]
-    assert result["pending_restart"] == ["ATR_SPIKE_MULT"]
-    assert json.loads(r.hgetall(keys.CONFIG_OVERRIDES)["ATR_SPIKE_MULT"]) == 4.0
+    assert result["pending_restart"] == ["VOLUME_SPIKE_THRESHOLD"]
+    assert json.loads(r.hgetall(keys.CONFIG_OVERRIDES)["VOLUME_SPIKE_THRESHOLD"]) == 4.0
 
 
 def test_hot_settings_apply_at_once_and_survive_old_overrides():
@@ -98,46 +98,46 @@ def test_hot_settings_apply_at_once_and_survive_old_overrides():
 
 def test_apply_patch_none_removes_override():
     r = FakeRedis()
-    r.hset(keys.CONFIG_OVERRIDES, "ATR_SPIKE_MULT", "4.0")
-    reg.apply_patch(MagicMock(), r, {"ATR_SPIKE_MULT": None})
-    assert "ATR_SPIKE_MULT" not in r.hgetall(keys.CONFIG_OVERRIDES)
+    r.hset(keys.CONFIG_OVERRIDES, "VOLUME_SPIKE_THRESHOLD", "4.0")
+    reg.apply_patch(MagicMock(), r, {"VOLUME_SPIKE_THRESHOLD": None})
+    assert "VOLUME_SPIKE_THRESHOLD" not in r.hgetall(keys.CONFIG_OVERRIDES)
 
 
 def test_load_overrides_skips_invalid_values():
     r = FakeRedis()
-    r.hset(keys.CONFIG_OVERRIDES, "ATR_SPIKE_MULT", "999")  # больше max
+    r.hset(keys.CONFIG_OVERRIDES, "VOLUME_SPIKE_THRESHOLD", "999")  # больше max
     r.hset(keys.CONFIG_OVERRIDES, "LOG_LEVEL", '"DEBUG"')
     assert reg.load_overrides(r) == {"LOG_LEVEL": "DEBUG"}
 
 
 class _Cfg:
-    ATR_SPIKE_MULT = 3.0
-    STOP_LOSS_PERCENT = 0.05
+    VOLUME_SPIKE_THRESHOLD = 3.0
+    SENTIMENT_BUY_THRESHOLD = 0.05
 
     def validate(self):
-        if self.STOP_LOSS_PERCENT > 0.2:
-            raise ValueError("STOP_LOSS_PERCENT too big")
+        if self.SENTIMENT_BUY_THRESHOLD > 0.2:
+            raise ValueError("SENTIMENT_BUY_THRESHOLD too big")
 
 
 def test_apply_overrides_sets_config_and_env(monkeypatch):
-    monkeypatch.delenv("ATR_SPIKE_MULT", raising=False)
+    monkeypatch.delenv("VOLUME_SPIKE_THRESHOLD", raising=False)
     r = FakeRedis()
-    r.hset(keys.CONFIG_OVERRIDES, "ATR_SPIKE_MULT", "4.5")
+    r.hset(keys.CONFIG_OVERRIDES, "VOLUME_SPIKE_THRESHOLD", "4.5")
     cfg = type("Cfg", (_Cfg,), {})
-    assert reg.apply_overrides(cfg, r) == ["ATR_SPIKE_MULT"]
-    assert cfg.ATR_SPIKE_MULT == 4.5
-    assert os.environ["ATR_SPIKE_MULT"] == "4.5"
-    monkeypatch.delenv("ATR_SPIKE_MULT", raising=False)
+    assert reg.apply_overrides(cfg, r) == ["VOLUME_SPIKE_THRESHOLD"]
+    assert cfg.VOLUME_SPIKE_THRESHOLD == 4.5
+    assert os.environ["VOLUME_SPIKE_THRESHOLD"] == "4.5"
+    monkeypatch.delenv("VOLUME_SPIKE_THRESHOLD", raising=False)
 
 
 def test_apply_overrides_rolls_back_when_they_break_validate(monkeypatch):
-    monkeypatch.delenv("STOP_LOSS_PERCENT", raising=False)
+    monkeypatch.delenv("SENTIMENT_BUY_THRESHOLD", raising=False)
     r = FakeRedis()
-    r.hset(keys.CONFIG_OVERRIDES, "STOP_LOSS_PERCENT", "0.25")
+    r.hset(keys.CONFIG_OVERRIDES, "SENTIMENT_BUY_THRESHOLD", "0.25")
     cfg = type("Cfg", (_Cfg,), {})
     assert reg.apply_overrides(cfg, r) == []
-    assert cfg.STOP_LOSS_PERCENT == 0.05
-    assert "STOP_LOSS_PERCENT" not in os.environ
+    assert cfg.SENTIMENT_BUY_THRESHOLD == 0.05
+    assert "SENTIMENT_BUY_THRESHOLD" not in os.environ
 
 
 # ── /api/config ───────────────────────────────────────────────────────────────
@@ -166,9 +166,11 @@ def test_schema_lists_public_fields(keyed):
 def test_patch_config_saves_and_reports(keyed):
     r = FakeRedis()
     with patch.object(data, "get_redis", return_value=r):
-        resp = keyed.patch("/api/config", json={"ATR_SPIKE_MULT": 4.0}, headers=H)
+        resp = keyed.patch(
+            "/api/config", json={"VOLUME_SPIKE_THRESHOLD": 4.0}, headers=H
+        )
     assert resp.status_code == 200, resp.text
-    assert resp.json()["pending_restart"] == ["ATR_SPIKE_MULT"]
+    assert resp.json()["pending_restart"] == ["VOLUME_SPIKE_THRESHOLD"]
     assert "config.changed" in [m["type"] for _, m in r.published]
 
 
@@ -182,12 +184,14 @@ def test_patch_config_rejects_invalid(keyed):
 def test_changes_are_logged_with_old_and_new_value(keyed):
     r = FakeRedis()
     with patch.object(data, "get_redis", return_value=r):
-        keyed.patch("/api/config", json={"ATR_SPIKE_MULT": 4.0}, headers=H)
-        keyed.patch("/api/config", json={"ATR_SPIKE_MULT": 4.0}, headers=H)  # то же
+        keyed.patch("/api/config", json={"VOLUME_SPIKE_THRESHOLD": 4.0}, headers=H)
+        keyed.patch(
+            "/api/config", json={"VOLUME_SPIKE_THRESHOLD": 4.0}, headers=H
+        )  # то же
         hist = keyed.get("/api/config/history", headers=H).json()
     assert len(hist) == 1  # повтор того же значения в журнал не попадает
     (change,) = hist[0]["changes"]
-    assert change["key"] == "ATR_SPIKE_MULT" and change["new"] == 4.0
+    assert change["key"] == "VOLUME_SPIKE_THRESHOLD" and change["new"] == 4.0
     assert change["old"] != 4.0 and hist[0]["by"] == "app"
     assert change["label"]
 
@@ -244,3 +248,68 @@ def test_every_hot_setting_saves_and_reads_back():
         if s.hot_set is not None and s.default is not None:
             reg.apply_patch(rc, r, {s.key: s.default})
             assert reg.current_values(Config, rc, r)[s.key]["value"] == s.default, s.key
+
+
+def _other_value(s, now):
+    """Допустимое значение, отличное от нынешнего."""
+    if s.type == "bool":
+        return not now
+    if s.type == "choice":
+        return next(v for v, _ in s.options if v != now)
+    if s.type == "str":
+        texts = {"TRADING_HOURS": "8-20", "QUIET_HOURS": "22-6"}
+        return texts.get(s.key, "https://example.com")
+    lo = s.min if s.min is not None else 0
+    hi = s.max if s.max is not None else now * 2
+    v = (now + hi) / 2 if now < hi else (lo + now) / 2
+    return int(v) if s.type == "int" else round(v, 6)
+
+
+def test_reset_returns_every_setting_but_the_kept_ones(keyed):
+    """«Сбросить всё» — это всё. Раньше 56 настроек (пороги защиты, стоп, плечо,
+    уверенность) сброс не трогал."""
+    from bitbot.config.runtime import RuntimeConfig
+
+    r = FakeRedis()
+    rc = RuntimeConfig(MagicMock(redis_client=r))
+    rc.apply_market_profile("bluechip")
+
+    def values():
+        return {k: v["value"] for k, v in reg.current_values(Config, rc, r).items()}
+
+    base = values()
+    mine = {s.key: _other_value(s, base[s.key]) for s in reg.SETTINGS if not s.readonly}
+    assert reg.apply_patch(rc, r, mine)["failed"] == []
+    rc.set_alert_enabled("drawdown", False)
+    stored = values()
+    assert [k for k, v in mine.items() if stored[k] != v] == []
+
+    with patch.object(data, "get_redis", return_value=r):
+        out = keyed.post("/api/config/reset", headers=H).json()
+    after = values()
+    left = {k for k in base if after[k] != base[k]}
+    assert left == set(RuntimeConfig.KEPT_ON_RESET)
+    assert rc.get_alert_enabled("drawdown")
+    assert rc.get_market_profile() == "bluechip"
+    assert "COMMISSION_RATE" in out["pending_restart"]
+    assert {"MAX_POSITIONS", "DAILY_LOSS_LIMIT"} <= set(out["applied_hot"])
+    assert len(reg.load_history(r)[0]["changes"]) == len(mine) - len(left)
+
+
+def test_shown_default_is_what_the_bot_really_uses():
+    """«По умолчанию» в приложении — то же, что получит бот после сброса."""
+    from bitbot.config.flags import BY_KEY as FLAGS
+    from bitbot.config.flags import SWITCHES
+    from bitbot.config.runtime import RuntimeConfig
+
+    rc = RuntimeConfig(MagicMock(redis_client=FakeRedis()))
+    rc.ensure_default_market_profile()  # стоп и пауза между циклами — из профиля
+    for s in reg.SETTINGS:
+        if s.key in os.environ or s.readonly:
+            continue
+        if (
+            s.key in SWITCHES
+        ):  # умолчание зависит от режима запуска; бот запускается в Paper
+            assert FLAGS[s.key].paper == s.default, s.key
+            continue
+        assert reg.current_values(Config, rc, None)[s.key]["value"] == s.default, s.key

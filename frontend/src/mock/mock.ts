@@ -859,7 +859,7 @@ function patchConfig(changes: Body) {
     else if (def.max !== null && num > def.max) fields[key] = `Не больше ${def.max}.`;
   }
   if (Object.keys(fields).length) fail(400, "invalid", "Проверьте значения.", fields);
-  const out = { applied_hot: [] as string[], pending_restart: [] as string[], failed: {} };
+  const out = { applied_hot: [] as string[], pending_restart: [] as string[], failed: [] as string[] };
   const did: { key: string; label: string; old: unknown; new: unknown }[] = [];
   for (const [key, value] of Object.entries(changes)) {
     const def = schema.find((s) => s.key === key)!;
@@ -874,6 +874,19 @@ function patchConfig(changes: Body) {
   // Демо: включили сделки по каналам — через пару секунд приходит пост доверенного канала.
   if (changes.TELEGRAM_TRUSTED_TRADING === true) setTimeout(() => emit("trusted.post", { ...state().trusted, at: Date.now() / 1000 }), 2000);
   return out;
+}
+
+/** Как сервер: всё к начальным, кроме доли счёта в Live, Testnet и адреса приложения. */
+function resetConfig() {
+  const keep = ["LIVE_CAPITAL_SHARE", "TESTNET", "WEBAPP_URL"];
+  const did = schema.filter((d) => !d.readonly && !keep.includes(d.key) && config[d.key]?.value !== d.default);
+  if (did.length) configHistory.unshift({ ts: Date.now() / 1000, by: "app", changes: did.map((d) => ({ key: d.key, label: d.label, old: config[d.key]?.value, new: d.default })) });
+  did.forEach((d) => (config[d.key] = { value: d.default, source: "default" }));
+  strategies.forEach((s) => (s.enabled = !s.experimental));
+  bot.profile = "bluechip";
+  bot.mode = String(config.MODE.value);
+  emit("config.changed", { keys: ["STRATEGIES", "SYMBOLS", "MARKET_PROFILE", "MODE"] });
+  return { applied_hot: did.filter((d) => d.hot).map((d) => d.key), pending_restart: did.filter((d) => !d.hot).map((d) => d.key), failed: [] };
 }
 
 function putSymbols(b: Body) {
@@ -1093,9 +1106,7 @@ function route(method: string, path: string, body: unknown): unknown {
     case "GET /api/reports/dbcheck":
       return { text: "Проверка базы сделок (демо): integrity_check ok, таблиц 3." };
     case "POST /api/config/reset":
-      strategies.forEach((s) => (s.enabled = !s.experimental));
-      emit("config.changed", { keys: ["STRATEGIES", "SYMBOLS", "MARKET_PROFILE", "MODE"] });
-      return { ok: true };
+      return resetConfig();
     case "GET /api/jobs":
       return { running: Object.fromEntries([...busyGroups].map((g) => [g, "app"])), progress: {},
         last: lastJobs,
@@ -1156,6 +1167,8 @@ function route(method: string, path: string, body: unknown): unknown {
     case "POST /api/profile":
       if (!["bluechip", "altcoin", "meme"].includes(b.name)) fail(400, "bad_profile", "Профиль — bluechip, altcoin или meme.");
       bot.profile = b.name;
+      config.RISK_PER_TRADE.value = { bluechip: 0.02, altcoin: 0.01, meme: 0.005 }[b.name as string];
+      config.STOP_LOSS_PERCENT.value = { bluechip: 0.05, altcoin: 0.04, meme: 0.12 }[b.name as string];
       emit("config.changed", { keys: ["MARKET_PROFILE"], profile: b.name });
       return { profile: b.name };
     case "POST /api/strategies/bulk":

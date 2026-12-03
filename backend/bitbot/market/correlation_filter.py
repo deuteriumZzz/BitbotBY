@@ -38,7 +38,17 @@ class CorrelationFilter:
         self._window = window
         self._max_corr = max_corr
         # +1 потому что из N цен получаем N-1 доходностей
-        self._prices: Dict[str, deque] = defaultdict(lambda: deque(maxlen=window + 1))
+        self._prices: Dict[str, deque] = defaultdict(
+            lambda: deque(maxlen=self._window + 1)
+        )
+
+    def configure(self, window: int, max_corr: float) -> None:
+        """Новые окно и порог на ходу; накопленные цены остаются."""
+        self._max_corr = max_corr
+        if window != self._window:
+            self._window = window
+            for sym, q in list(self._prices.items()):
+                self._prices[sym] = deque(q, maxlen=window + 1)
 
     def update_from_df(self, symbol: str, df: pd.DataFrame) -> None:
         """

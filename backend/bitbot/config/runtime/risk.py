@@ -107,7 +107,7 @@ class RiskSettings(TradingSettings):
         if not (0.40 <= v <= 0.95):
             return False
         key = keys.SIGNAL_CONFIDENCE_PAPER if paper else keys.SIGNAL_CONFIDENCE_LIVE
-        self._set(key, str(round(v, 2)))
+        self._set(key, str(round(v, 4)))
         mode = "paper" if paper else "live"
         logger.info("Runtime: signal_confidence[%s] → %.2f", mode, v)
         return True

@@ -1,7 +1,7 @@
 // Правила защиты «если → то» — те же защиты, что в коде бота, с порогами из настроек.
 // Своих правил нет: бот выполняет только эти, поэтому и показываем только их.
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { Barbell, Bell, CalendarX, ChartLineDown, Hourglass, Lightning, MoonStars, Newspaper, Scales, ShieldWarning, Stack, TrendDown, Waves } from "@phosphor-icons/react";
 
 import type { ConfigValues, SettingDef } from "../lib/types";
@@ -11,8 +11,8 @@ import { Seg, Toggle } from "../components/controls";
 import { Q } from "../components/tooltip";
 import { IRow } from "../components/irow";
 import { cfg } from "./bots";
-import { shown } from "./params";
-import { NumField, fmtVal } from "./settings/params";
+import { ParamInput } from "./params";
+import { fmtVal } from "./settings/params";
 
 export interface Rule {
   id: string;
@@ -104,7 +104,7 @@ export const RULES: Rule[] = [
     ifm: "Цена ушла против позиции",
     chip: "Против позиции",
     cmp: "≥",
-    then: () => "закрыть по стоп-лоссу (у профиля рынка может быть свой)",
+    then: () => "закрыть по стоп-лоссу. Действует на новые сделки по стратегиям; AI ставит стоп сам. У каждого профиля монет свой стоп",
   },
   {
     id: "slots",
@@ -327,13 +327,11 @@ export function RulesCard() {
 /** «Бот не открывал сделок N ч» — тревога, живёт в уведомлениях одной строкой. «Бот не отвечает» —
  * это уведомление «Бот перестал работать», отдельной строки не нужно. */
 export function BotRules() {
-  const c = useStore((s) => s.config);
-  const schema = useStore((s) => s.schema);
-  const d = schema.find((x) => x.key === "SILENT_DEATH_HOURS");
+  const d = useStore((s) => s.schema.find((x) => x.key === "SILENT_DEATH_HOURS"));
   if (!d) return null;
   return (
     <IRow icon={<MoonStars />} title="Нет сделок дольше" sub="тревога в Telegram">
-      <Threshold d={d} value={c[d.key]?.value} />
+      <span className="rule-val"><ParamInput d={d} id={`rule-${d.key}`} label={d.label} /></span>
     </IRow>
   );
 }
@@ -353,28 +351,8 @@ function RuleRow({ r, c, schema, guardsOff, alertOn }: { r: Rule; c: ConfigValue
       tip={`Если ${r.ifm.toLowerCase()} ${r.cmp} порога — ${r.then(c)}.${r.elsewhere ? ` Порог ${r.elsewhere}.` : ""}`}
       off={!active}
     >
-      {d && !r.elsewhere ? <Threshold d={d} value={c[d.key]?.value} /> : <span className="rule-val ro">{d ? fmtVal(d, c[d.key]?.value ?? d.default) : r.fixed}</span>}
+      {d && !r.elsewhere ? <span className="rule-val"><ParamInput d={d} id={`rule-${d.key}`} label={d.label} /></span> : <span className="rule-val ro">{d ? fmtVal(d, c[d.key]?.value ?? d.default) : r.fixed}</span>}
       {r.on && <Toggle on={enabled} label={`Правило: ${r.ifm}`} onChange={(v) => void actions.patchConfig({ [r.on as string]: v })} />}
     </IRow>
-  );
-}
-
-/** Порог правится прямо в строке; на сервер уходит через 0.6 с после последней цифры. */
-function Threshold({ d, value }: { d: SettingDef; value: unknown }) {
-  const timer = useRef<ReturnType<typeof setTimeout>>();
-  const [bad, setBad] = useState(false);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  const change = (text: string) => {
-    clearTimeout(timer.current);
-    const n = parseFloat(text.replace(",", "."));
-    const v = d.type === "pct" ? +(n / 100).toFixed(6) : n;
-    const ok = Number.isFinite(n) && (d.min === null || v >= d.min) && (d.max === null || v <= d.max);
-    setBad(!ok);
-    if (ok) timer.current = setTimeout(() => void actions.patchConfig({ [d.key]: d.type === "int" ? Math.round(v) : v }), 600);
-  };
-  return (
-    <span className={`rule-val${bad ? " bad" : ""}`} title={bad ? `от ${shown(d, d.min)} до ${shown(d, d.max)}` : undefined}>
-      <NumField id={`rule-${d.key}`} d={d} value={Number(shown(d, value ?? d.default))} disabled={d.readonly} onChange={change} />
-    </span>
   );
 }

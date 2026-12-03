@@ -6,6 +6,7 @@ from __future__ import annotations
 import logging
 from typing import Tuple
 
+from bitbot.config import keys
 from bitbot.config.registry.model import (
     _G_GUARD,
     _G_KILL,
@@ -14,7 +15,9 @@ from bitbot.config.registry.model import (
     _G_RISK,
     Setting,
     _hot,
+    _live,
     _rc,
+    _redis_key,
 )
 
 logger = logging.getLogger(__name__)
@@ -56,6 +59,7 @@ SETTINGS: Tuple[Setting, ...] = (
         step=0.01,
         hint="Потолок доли баланса в одной позиции. Не действует на сделки по "
         "доверенным каналам: у них свой объём.",
+        **_live("MAX_POSITION_SIZE"),
     ),
     Setting(
         "STOP_LOSS_PERCENT",
@@ -66,7 +70,9 @@ SETTINGS: Tuple[Setting, ...] = (
         min=0.005,
         max=0.3,
         step=0.005,
-        hint="Профиль рынка может задать свой.",
+        hint="Для сделок по стратегиям: AI ставит стоп сам. У каждого профиля монет "
+        "свой, смена профиля вернёт его. Действует на новые сделки.",
+        **_redis_key(keys.SL_PERCENT, "get_sl_percent"),
     ),
     Setting(
         "MAX_PORTFOLIO_EXPOSURE",
@@ -79,6 +85,7 @@ SETTINGS: Tuple[Setting, ...] = (
         step=0.1,
         unit="× баланса",
         hint="0 — без ограничения.",
+        **_live("MAX_PORTFOLIO_EXPOSURE"),
     ),
     Setting(
         "STRESS_LIMIT",
@@ -126,6 +133,7 @@ SETTINGS: Tuple[Setting, ...] = (
         max=0.5,
         step=0.005,
         hint="При превышении бот закрывает всё и ждёт новых суток UTC.",
+        **_live("DAILY_LOSS_LIMIT"),
     ),
     Setting(
         "CIRCUIT_BREAKER_LOSSES",
@@ -137,6 +145,7 @@ SETTINGS: Tuple[Setting, ...] = (
         max=20,
         unit="сделок",
         hint="0 — выключено.",
+        **_live("CIRCUIT_BREAKER_LOSSES"),
     ),
     Setting(
         "SYMBOL_COOLDOWN_HOURS",
@@ -148,6 +157,7 @@ SETTINGS: Tuple[Setting, ...] = (
         max=72,
         step=0.5,
         unit="ч",
+        **_live("SYMBOL_COOLDOWN_HOURS"),
     ),
     Setting(
         "MAX_DRAWDOWN_PERCENT",
@@ -159,6 +169,7 @@ SETTINGS: Tuple[Setting, ...] = (
         max=0.5,
         step=0.01,
         hint="От пика баланса. Бот закрывает всё и встаёт на паузу.",
+        **_live("MAX_DRAWDOWN_PERCENT"),
     ),
     Setting(
         "DRAWDOWN_HALT_HOURS",
@@ -169,6 +180,7 @@ SETTINGS: Tuple[Setting, ...] = (
         min=0,
         max=72,
         unit="ч",
+        **_live("DRAWDOWN_HALT_HOURS"),
     ),
     Setting(
         "DRAWDOWN_CONFIRM_CYCLES",
@@ -193,6 +205,7 @@ SETTINGS: Tuple[Setting, ...] = (
         step=0.5,
         unit="× ATR",
         hint="Если волатильность выросла во столько раз — закрыть всё и пауза 1 ч.",
+        **_live("ATR_SPIKE_MULT"),
     ),
     Setting(
         "ATR_SPIKE_LOOKBACK",
@@ -203,6 +216,7 @@ SETTINGS: Tuple[Setting, ...] = (
         min=5,
         max=200,
         unit="свечей",
+        **_live("ATR_SPIKE_LOOKBACK"),
     ),
     Setting(
         "DRAWDOWN_SCALE_ENABLED",
@@ -221,6 +235,7 @@ SETTINGS: Tuple[Setting, ...] = (
         min=0.01,
         max=0.5,
         step=0.01,
+        **_live("DRAWDOWN_SCALE_THRESHOLD"),
     ),
     Setting(
         "DRAWDOWN_SCALE_FACTOR",
@@ -232,6 +247,7 @@ SETTINGS: Tuple[Setting, ...] = (
         max=1,
         step=0.05,
         hint="0.5 — сделки вдвое меньше обычных.",
+        **_live("DRAWDOWN_SCALE_FACTOR"),
     ),
     Setting(
         "MACRO_BLACKOUT_ENABLED",
@@ -240,6 +256,7 @@ SETTINGS: Tuple[Setting, ...] = (
         "bool",
         True,
         hint="Не входить за 30 мин до и после FOMC, CPI, NFP. Нужен ключ Finnhub.",
+        **_live("MACRO_BLACKOUT_ENABLED"),
     ),
     Setting(
         "LEVERAGE_MODE",
@@ -255,13 +272,37 @@ SETTINGS: Tuple[Setting, ...] = (
         **_rc("set_leverage_mode", "get_leverage_mode"),
     ),
     Setting(
-        "LEVERAGE", _G_LEV, "Плечо в режиме «Фикс»", "int", 3, min=1, max=20, unit="×"
+        "LEVERAGE",
+        _G_LEV,
+        "Плечо в режиме «Фикс»",
+        "int",
+        3,
+        min=1,
+        max=20,
+        unit="×",
+        **_live("LEVERAGE"),
     ),
     Setting(
-        "LEVERAGE_MIN", _G_LEV, "Минимальное плечо", "int", 1, min=1, max=20, unit="×"
+        "LEVERAGE_MIN",
+        _G_LEV,
+        "Минимальное плечо",
+        "int",
+        1,
+        min=1,
+        max=20,
+        unit="×",
+        **_live("LEVERAGE_MIN"),
     ),
     Setting(
-        "LEVERAGE_MAX", _G_LEV, "Максимальное плечо", "int", 5, min=1, max=20, unit="×"
+        "LEVERAGE_MAX",
+        _G_LEV,
+        "Максимальное плечо",
+        "int",
+        5,
+        min=1,
+        max=20,
+        unit="×",
+        **_live("LEVERAGE_MAX"),
     ),
     Setting(
         "LEVERAGE_TARGET_RISK",
@@ -308,6 +349,7 @@ SETTINGS: Tuple[Setting, ...] = (
         "bool",
         True,
         hint="В live стратегия выключается, если её результат хуже порога.",
+        **_live("LIVE_ALPHA_KILL_ENABLED"),
     ),
     Setting(
         "LIVE_ALPHA_KILL_MIN_TRADES",
@@ -318,6 +360,7 @@ SETTINGS: Tuple[Setting, ...] = (
         min=5,
         max=500,
         unit="сделок",
+        **_live("LIVE_ALPHA_KILL_MIN_TRADES"),
     ),
     Setting(
         "LIVE_ALPHA_KILL_EV_THRESHOLD",
@@ -328,5 +371,6 @@ SETTINGS: Tuple[Setting, ...] = (
         min=-10,
         max=0,
         step=0.1,
+        **_live("LIVE_ALPHA_KILL_EV_THRESHOLD"),
     ),
 )

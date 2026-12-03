@@ -119,6 +119,16 @@ def _hot(key: str) -> Dict[str, Any]:
     }
 
 
+# Числа риска, которые код бота берёт из Config в момент решения: бот сверяет их с
+# приложением каждые пару секунд (workers/ops.apply_switches), перезапуск не нужен.
+LIVE_KEYS: List[str] = []
+
+
+def _live(key: str) -> Dict[str, Any]:
+    LIVE_KEYS.append(key)
+    return _hot(key)
+
+
 def _opts(*pairs: str) -> Tuple[Tuple[str, str], ...]:
     return tuple((p, p) for p in pairs)
 
@@ -177,17 +187,3 @@ _G_MON = "Мониторинг и логи"
 
 
 _G_SERVER = "Сервер"
-
-
-_STRATEGIES = (
-    "ema_crossover",
-    "rsi_momentum",
-    "macd_crossover",
-    "bollinger_bands",
-    "scalping",
-    "swing_trading",
-    "breakout",
-    "mean_reversion",
-    "trend_following",
-    "volume_spike",
-)

@@ -1,4 +1,4 @@
-// Вкладка «Настройки»: защита, компьютер и поиск параметров. Счёт, ключ биржи, уведомления
+// Вкладка «Настройки»: защита, компьютер, история со сбросом и поиск параметров. Счёт, ключ биржи, уведомления
 // и люди — в кабинете. Всё про поведение бота —
 // в блоках вкладки «Стратегия»; параметры целиком — поиском (Ctrl/⌘ K).
 
@@ -17,6 +17,7 @@ import { ComputerCard } from "./computer";
 import { Keys } from "./keys";
 import { TelegramPanel } from "./tgpanel";
 import { AllParams } from "./params";
+import { HistoryCard } from "./tools";
 
 export type Pane = SettingsPane;
 
@@ -60,6 +61,7 @@ export function Settings() {
             </div>
             <div className="col">
               <ComputerCard />
+              <HistoryCard />
             </div>
           </>
         ) : (
@@ -69,6 +71,7 @@ export function Settings() {
             </div>
             <div className="col">
               <ComputerCard />
+              <HistoryCard />
             </div>
           </>
         )}
