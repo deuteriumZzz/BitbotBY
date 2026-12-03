@@ -1664,6 +1664,12 @@ class TradingBot:
                                     screen=SCREEN_PIPELINE,
                                 )
 
+                        # Открытое приложение перечитает сезон и профиль.
+                        emit(
+                            self.redis.redis_client,
+                            "config.changed",
+                            {"keys": ["MARKET_PROFILE"]},
+                        )
                         logger.info(
                             "Season check: index=%.0f dom=%.1f%% signal=%s profile=%s",
                             index["altcoin_index"],

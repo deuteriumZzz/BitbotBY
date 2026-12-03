@@ -2935,3 +2935,78 @@ button.path-bar:focus-visible{outline:2px solid var(--c-ink);outline-offset:2px}
   .hs-link,.hs-block,.hs-wow text:last-child{display:none}
 }
 @media (prefers-reduced-motion:reduce){.hs *{animation:none!important;transition:none!important}}
+
+/* Живая сценка у кнопки запуска: какие монеты торгуем и какой сезон (features/pet.tsx) */
+.pet,.nav button.pet{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:row;align-items:center;gap:8px;min-width:0;min-height:44px;-webkit-tap-highlight-color:transparent}
+.nav button.pet.side{flex-direction:column;align-items:stretch;gap:8px}
+.pet:focus-visible,.nav button.pet:focus-visible{outline:2px solid var(--c-ink);outline-offset:3px;border-radius:var(--r-ctl)}
+.nav button.pet:hover{background:none}
+.pet-a{--pc:#F7931A;position:relative;flex:none;display:block;width:68px;height:42px;overflow:hidden;border-radius:var(--r-ctl);border:1px solid color-mix(in oklab,var(--pc) 28%,var(--c-line));background:radial-gradient(90% 120% at 50% 100%,color-mix(in oklab,var(--pc) 24%,transparent),transparent 80%),var(--c-inset);transition:border-color var(--dur-norm) var(--ease-out)}
+.pet-a.altcoin{--pc:#8B7CF6}
+.pet-a.meme{--pc:#FF6B3D}
+.pet.side .pet-a{width:100%;height:76px}
+.pet:hover .pet-a{border-color:color-mix(in oklab,var(--pc) 65%,var(--c-line))}
+.pet-a>svg,.nav button.pet .pet-a>svg{display:block;width:100%;height:100%;transform:none;filter:none;animation:pet-in .6s var(--ease-out)}
+.pet-t{display:flex;flex-direction:column;gap:3px;min-width:0}
+.pet.side .pet-t{flex-flow:row wrap;align-items:center;justify-content:space-between;gap:2px 8px}
+.pet-t b,.pet-t small{display:flex;align-items:center;gap:4px;white-space:nowrap}
+.pet-t b{font:600 13.5px/1.2 var(--font-text);color:var(--c-ink)}
+.pet-t small{font:12px/1.25 var(--font-text);color:var(--c-ink3)}
+.pet-t small.miss{color:var(--c-warn)}
+.pet-t svg,.nav button.pet .pet-t svg{flex:none;width:13px;height:13px;transform:none;filter:none;color:inherit}
+.pet-t b svg,.nav button.pet .pet-t b svg{color:var(--c-ink3)}
+.pt-chain{animation:pt-chain 6s linear infinite}
+.pt-halo{animation:hs-turn 14s linear infinite}
+.pt-coin{animation:pt-coin 2.6s infinite}
+.pt-sky{animation:pt-sky 1.5s linear infinite}
+.pt-planet{transform:translateY(40px);transition:transform .9s var(--ease-out)}
+.pt-rocket{animation:pt-rocket 7s infinite}
+.pt-shake{animation:pt-shake .16s linear infinite}
+.pt-flame{transform-origin:90px 55px;animation:pt-flame .22s ease-in-out infinite alternate}
+.pt-flame.in{animation-duration:.15s}
+.pt-back{animation:pt-back 9s linear infinite}
+.pt-road{animation:pt-road .62s linear infinite}
+.pt-prey{transform-origin:158px 54px;animation:pt-prey .5s cubic-bezier(.2,.6,.4,1) infinite alternate}
+.pt-dog{animation:pt-dog .46s ease-in-out infinite;transform-origin:84px 46px;transition:transform .6s var(--ease-out)}
+.pt-head{transform-origin:106px 34px;animation:pt-head .46s ease-in-out infinite}
+.pt-tail{transform-origin:60px 37px;animation:pt-tail .23s ease-in-out infinite alternate}
+.pt-tongue{transform-origin:122px 36px;animation:pt-tail .23s ease-in-out infinite alternate}
+.pt-leg{animation:pt-leg .46s ease-in-out infinite;transition:transform .6s var(--ease-out)}
+.pt-leg.hind{transform-origin:64px 46px;animation-delay:-.2s}
+.pt-leg.fore{transform-origin:104px 46px}
+.pt-leg.far{animation-delay:-.07s}
+.pt-leg.hind.far{animation-delay:-.27s}
+/* Бот на паузе: монета стоит, ракета на планете, пёс лёг и закрыл глаза */
+.pet[data-still="true"] .pet-a>svg{filter:saturate(.5) brightness(.78)}
+.pet[data-still="true"] .pet-a>svg *{animation:none}
+.pet[data-still="true"] :is(.pt-flame,.pt-tongue,.pt-prey){opacity:0}
+.pet[data-still="true"] .pt-planet{transform:none}
+.pet[data-still="true"] .pt-dog{transform:translateY(12px)}
+.pet[data-still="true"] .pt-leg{transform:rotate(-74deg)}
+.pet[data-still="true"] .pt-head{transform:translate(1px,6px) rotate(12deg)}
+.pet[data-still="true"] .pt-eye{transform-box:fill-box;transform-origin:50% 50%;transform:scaleY(.2)}
+@keyframes pet-in{from{transform:scale(.8);opacity:0}}
+@keyframes pt-chain{to{transform:translateX(-45px)}}
+@keyframes pt-coin{0%{transform:none;animation-timing-function:cubic-bezier(.47,0,.745,.715)}50%{transform:scaleX(.03);animation-timing-function:cubic-bezier(.39,.575,.565,1)}100%{transform:none}}
+@keyframes pt-sky{to{transform:translateY(76px)}}
+@keyframes pt-rocket{0%{transform:translateY(84px);animation-timing-function:cubic-bezier(.2,.8,.3,1)}16%{transform:translateY(3px);animation-timing-function:ease-in-out}45%{transform:translateY(-3px);animation-timing-function:ease-in-out}74%{transform:translateY(5px);animation-timing-function:cubic-bezier(.6,0,.9,.5)}92%,100%{transform:translateY(-92px)}}
+@keyframes pt-shake{25%{transform:translateX(.6px)}75%{transform:translateX(-.6px)}}
+@keyframes pt-flame{from{transform:scaleY(.75)}to{transform:scaleY(1.15)}}
+@keyframes pt-back{to{transform:translateX(-180px)}}
+@keyframes pt-road{to{transform:translateX(-40px)}}
+@keyframes pt-prey{from{transform:rotate(-12deg)}to{transform:translateY(-13px) rotate(14deg)}}
+@keyframes pt-dog{0%,100%{transform:translateY(1px) rotate(3deg)}50%{transform:translateY(-3px) rotate(-3deg)}}
+@keyframes pt-head{50%{transform:rotate(5deg)}}
+@keyframes pt-tail{from{transform:rotate(-9deg)}to{transform:rotate(12deg)}}
+@keyframes pt-leg{0%,100%{transform:rotate(46deg)}50%{transform:rotate(-50deg)}}
+/* Низкое окно: меню и кнопка важнее картинки */
+@media (max-height:600px){.pet.side .pet-a{display:none}}
+/* Телефон: сценка берёт только свободное место между «Пауза» и «Стоп», кнопки не сдвигает */
+.topbar .pet{flex:1 1 0;container:pet/inline-size}
+.topbar .pet-t>*{overflow:hidden;text-overflow:ellipsis}
+@container pet (max-width:158px){.topbar .pet-a{width:54px}.topbar .pet-t svg{display:none}}
+@container pet (max-width:122px){.topbar .pet-a{width:100%}.topbar .pet-t{display:none}}
+/* Самые узкие телефоны: от названия остаётся знак, чтобы шапка помещалась в строку */
+@container dev (max-width:379px){.topbar .brand{font-size:0;gap:0}}
+@container dev (min-width:900px){.topbar .pet{display:none}}
+@media (prefers-reduced-motion:reduce){.pet *{animation:none!important;transition:none!important}}

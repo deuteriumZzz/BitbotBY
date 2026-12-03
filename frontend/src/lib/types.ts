@@ -115,8 +115,8 @@ export interface TrustedPost {
 }
 
 export interface Season {
-  /** altcoin — альтсезон, bluechip — сезон BTC, null — нейтрально. */
-  signal: "altcoin" | "bluechip" | null;
+  /** altcoin — альтсезон, bluechip — сезон BTC, meme — мем-сезон, null — нейтрально. */
+  signal: "altcoin" | "bluechip" | "meme" | null;
   altcoin_index: number | null;
   btc_dominance: number | null;
   btc_30d: number | null;

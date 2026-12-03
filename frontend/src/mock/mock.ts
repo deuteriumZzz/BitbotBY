@@ -407,7 +407,7 @@ function state() {
     day_ref: { date: new Date().toISOString().slice(0, 10), balance: +balance.toFixed(2) },
     slots: { used: Object.keys(positions).length, max: maxPositions() },
     market: {
-      season: { signal: null, altcoin_index: 41, btc_dominance: 58.3, btc_30d: 4.2, checked_at: Date.now() / 1000 },
+      season: { signal: "bluechip", altcoin_index: 41, btc_dominance: 58.3, btc_30d: 4.2, checked_at: Date.now() / 1000 },
       fear_greed: { value: 38, label: "Fear" },
     },
     positions: Object.values(positions).map((p) => ({

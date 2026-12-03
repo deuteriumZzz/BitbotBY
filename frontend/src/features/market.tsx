@@ -73,7 +73,7 @@ function FearGreedGauge({ data }: { data: FearGreed }) {
   );
 }
 
-const SEASON_NAME = { altcoin: "Альтсезон", bluechip: "Сезон BTC" } as const;
+export const SEASON_NAME = { altcoin: "Альтсезон", bluechip: "Сезон BTC", meme: "Мем-сезон" } as const;
 
 function SeasonInfo({ data }: { data: Season }) {
   const idx = data.altcoin_index;

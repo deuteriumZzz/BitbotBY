@@ -14,6 +14,7 @@ import { Avatar, Cabinet, GuestCabinet, useWho } from "./features/cabinet";
 import { HelpButton, HelpSheet } from "./features/help";
 import { NotifButton, NotifSheet } from "./features/notifications";
 import { Palette } from "./features/palette";
+import { SeasonPet } from "./features/pet";
 import { Settings } from "./features/settings";
 import { Login } from "./features/signin";
 import { Setup } from "./features/setup";
@@ -246,6 +247,7 @@ function TopBar({ onPanic }: { onPanic: () => void }) {
       </button>
       <span className="break" />
       <BotSwitch className="master" />
+      <SeasonPet className="top" />
       <PanicButton onFire={onPanic} disabled={!alive} />
     </header>
   );
@@ -435,6 +437,7 @@ function Nav() {
         </button>
       ))}
       <div className="nav-bot">
+        <SeasonPet className="side" />
         <span role="status">
           <i className={`dot ${!alive ? "bad" : paused ? "warn" : "ok"}`} />
           {!alive ? "Бот не отвечает" : paused ? "Бот не торгует" : "Бот торгует"}
