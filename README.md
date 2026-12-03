@@ -1,9 +1,9 @@
 <div align="center">
 
-<img src="docs/assets/bitbot_banner.svg" alt="BitbotBY — торговый бот для Bybit" width="100%">
+<img src="docs/assets/cover.png" alt="BitbotBY: график с входом, стопом и целью и объяснение, почему бот открыл сделку" width="100%">
 
-**Торговый бот для Bybit, который объясняет каждое своё решение.**<br>
-Стратегии, AI и нейросеть в одном приложении: в браузере, в Telegram и на телефоне.
+Ищет сделки, ставит стоп и цель, ведёт позицию до выхода.<br>
+Управление в браузере, в Telegram и на телефоне.
 
 [![CI](https://github.com/deuteriumZzz/BitbotBY/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/deuteriumZzz/BitbotBY/actions/workflows/ci.yml)
 [![Tests](https://img.shields.io/badge/tests-2700%2B-4BE08A)](#разработка)
@@ -20,7 +20,7 @@
 
 <img src="docs/assets/screens/terminal.webp" alt="Терминал: баланс, что делает бот и открытые позиции с причиной входа" width="100%">
 
-<p align="center"><sub>Скриншоты сняты в демо-режиме. Это не результаты торговли.</sub></p>
+<p align="center"><sub>График на обложке нарисован, скриншоты сняты в демо-режиме. Это не результаты торговли.</sub></p>
 
 ## Возможности
 
