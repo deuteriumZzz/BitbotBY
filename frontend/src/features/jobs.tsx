@@ -16,6 +16,7 @@ import { More } from "../components/more";
 import { Q } from "../components/tooltip";
 import { HonestyCard } from "./ai";
 import { cfg, profileName, stratName } from "./bots";
+import { HeroScene } from "./heroScene";
 import { ParamInput } from "./params";
 import { AiLogCard, DiagnoseCard } from "./diagnose";
 import { ReportsCard } from "./reports";
@@ -693,28 +694,15 @@ export function PathBar() {
 
 function LearnPath() {
   const { steps, done } = usePath();
-  const { profiles, chosen, spot, pick } = useLearnProfile();
-  const models = useStore((s) => s.models);
+  const { chosen, spot } = useLearnProfile();
   return (
     <article className="card learn-hero">
+      <HeroScene profile={chosen?.id} />
       <div className="learn-hero-t">
         <h2>Путь к реальным деньгам</h2>
-        <div className="path-who">
-          <span className="path-prof" role="radiogroup" aria-label="Для какого профиля показан путь">
-            {profiles.map((p) => {
-              const m = modelState(p, models?.models.find((x) => x.profile === p.id));
-              return (
-                <button key={p.id} type="button" role="radio" aria-checked={p.id === chosen?.id} title={`${p.label}: модель ${m.text}`} className={m.cls} onClick={() => pick(p.id)}>
-                  {PROFILE_ICON[p.id] ?? <ChartBar />}
-                  <i className={`dot ${m.cls === "wait" ? "warn" : m.cls}`} />
-                </button>
-              );
-            })}
-          </span>
-          <p>
-            {chosen ? `«${chosen.label}», ${spot ? "спот" : "фьючерсы"}` : "Профиль не выбран"}. Модель у каждого профиля своя, четыре проверки общие.
-          </p>
-        </div>
+        <p>
+          {chosen ? `${chosen.label}, ${spot ? "спот" : "фьючерсы"}` : "Профиль не выбран"}. Модель у каждого профиля своя, четыре проверки общие.
+        </p>
         <ol className="path-steps">
           {steps.map((s) => (
             <li key={s.id} className={s.st} title={s.tip}>
